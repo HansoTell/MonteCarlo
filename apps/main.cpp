@@ -1,5 +1,8 @@
 #include <array>
 #include <cstdint>
+#include <functional>
+#include <future>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <cassert>
@@ -9,6 +12,7 @@
 #include <iostream>
 #include <memory>
 #include <random>
+#include <thread>
 #include <vector>
 #include <cfenv>
 
@@ -20,6 +24,12 @@ using Vec3D = Math::Vec3D;
 constexpr double kb = 1.380649e-23;
 constexpr size_t Dim = 3;
 
+struct Result
+{
+    double Mean_Value;
+    double Std;
+};
+
 struct RandomNumbers
 {
     std::mt19937 generator;
@@ -27,6 +37,8 @@ struct RandomNumbers
     std::uniform_int_distribution<> EntityDistribution;
     std::array<std::uniform_real_distribution<>, Dim> VolumeDistributions;
 };
+
+struct Toleranz{ double Absolute_Toleranz, Relativ_Tolerenz; };
 
 struct Volume{ Vec3D Extent; };
 
@@ -115,7 +127,7 @@ auto AveragePotentialEnergys( std::span<const double> Energys ) -> double
     return erg / (double) Energys.size();
 }
 
-auto Sweep( SimulationState& State, double KompositionEnergy, std::shared_ptr<IPotential> Potential, RandomNumbers& random ) -> double
+auto Sweep( SimulationState& State, double KompositionEnergy, std::shared_ptr<IPotential> Potential, RandomNumbers& random ) -> std::optional<double>
 {
     auto randomEntity = static_cast<size_t>(random.EntityDistribution(random.generator));
     Vec3D PositionPrev = State.m_EntityPositions[randomEntity];
@@ -128,18 +140,18 @@ auto Sweep( SimulationState& State, double KompositionEnergy, std::shared_ptr<IP
     if( isChangeAccepted(State, EnergyDelta, random) )
     {
         KompositionEnergy = EnergyNew;
-    }else {
-        State.m_EntityPositions[randomEntity] = PositionPrev;
+        return KompositionEnergy;
     }
 
-    return KompositionEnergy;
+    State.m_EntityPositions[randomEntity] = PositionPrev;
+    return std::nullopt;
 }
 
 
 class ConvergenceMonitor
 {
 public:
-    ConvergenceMonitor( uint64_t Chunk, uint16_t CancelationLimit, double MaxError) : m_ChunkSize(Chunk), m_CancelationLimit(CancelationLimit), m_MaxError(MaxError)
+    ConvergenceMonitor( size_t NumEntitys, uint64_t Chunk, uint16_t CancelationLimit, Toleranz Errors ) : m_ChunkSize(Chunk), m_CancelationLimit(CancelationLimit), m_Errors(Errors), m_NumEntitys(NumEntitys) 
     {
         m_SweepEnergys.reserve(20 * m_ChunkSize);
     }
@@ -157,12 +169,12 @@ private:
     void EvaluateChunk()
     {
         const double Average = AveragePotentialEnergys(std::span<const double>(m_SweepEnergys).last(m_ChunkSize));
+        const double AveragePerEntity = Average/static_cast<double>(m_NumEntitys);
 
-    //TODO: Max Error ist nicht richtig Braucht iwie einen Faktor oder so, außerdem nicht wenn einmal das zufällig klein ist sondern ofr hintereinander
         if(m_LastAvrage.has_value())
-            m_KonvergenceCounter = (std::abs(Average - *m_LastAvrage) < m_MaxError) ? m_KonvergenceCounter++ : 0;
+            m_KonvergenceCounter = (std::abs(Average - *m_LastAvrage) < m_Errors.Absolute_Toleranz + (m_Errors.Relativ_Tolerenz * std::max(std::abs(*m_LastAvrage), std::abs(AveragePerEntity))) ) ? ++m_KonvergenceCounter : 0;
 
-        m_LastAvrage = Average;
+        m_LastAvrage = AveragePerEntity;
     }
 
 
@@ -173,34 +185,58 @@ private:
 
     const uint64_t m_ChunkSize;
     const uint16_t m_CancelationLimit;
-    const double m_MaxError;
+    const Toleranz m_Errors;
+    const size_t m_NumEntitys;
 };
 
-void Equilibriung( SimulationState& StartingSimulationState, std::shared_ptr<IPotential> Potential, RandomNumbers& random, double MaxError ) 
+auto Equilibriung( SimulationState& StartingSimulationState, std::shared_ptr<IPotential> Potential, RandomNumbers& random, const Toleranz& Errors ) -> Result 
 {
     //Beides Heuristisch gewählt
     constexpr uint64_t Chunk = 1000;
     constexpr uint16_t CancelationLimit = 5;
 
-    ConvergenceMonitor Monitor(Chunk, CancelationLimit, MaxError);
+    ConvergenceMonitor Monitor(StartingSimulationState.m_EntityPositions.size(), Chunk, CancelationLimit, Errors);
+
+    auto NumEntitys = static_cast<double>(StartingSimulationState.m_EntityPositions.size());
 
     double PrevEnergy = Potential->getPotentialEnergy(StartingSimulationState);
     Monitor.AddSample(PrevEnergy);
 
     while (!Monitor.Converged()) 
     {
-        const double NewEnergy = Sweep(StartingSimulationState, PrevEnergy, Potential, random);
+        auto NewEnergy = Sweep(StartingSimulationState, PrevEnergy, Potential, random);
 
-        if(PrevEnergy == NewEnergy)
+        if(!NewEnergy.has_value())
             continue;
 
-        Monitor.AddSample(NewEnergy);
-        PrevEnergy = NewEnergy;
+        Monitor.AddSample(*NewEnergy);
+        PrevEnergy = *NewEnergy;
     }
+
+    uint64_t counter = 0;
+    constexpr uint64_t NUM_MEAN_VALUES = 5 * Chunk; 
+
+    std::vector<double> EquilibriumEnergys;
+    EquilibriumEnergys.reserve(NUM_MEAN_VALUES);
+    while( counter < NUM_MEAN_VALUES )
+    {
+        auto NewEnergy = Sweep(StartingSimulationState, PrevEnergy, Potential, random);
+
+        if(!NewEnergy.has_value())
+            continue;
+
+        EquilibriumEnergys.push_back(*NewEnergy);
+
+        ++counter;
+    }
+    const double mean = std::reduce(EquilibriumEnergys.begin(), EquilibriumEnergys.end(), 0.0)/NumEntitys;
+    const double sq_sum = std::transform_reduce(EquilibriumEnergys.begin(), EquilibriumEnergys.end(), 0.0, std::plus<>{}, [mean](double x)->double{ return (x - mean)*(x-mean); });
+
+    return { .Mean_Value=mean, .Std=std::sqrt(sq_sum/NumEntitys) };
 }
 
 [[nodiscard]]
-auto Simulate( Volume volume, double Temperatur, size_t NumEntitys, size_t seed, std::shared_ptr<IPotential> Potential, double MaxError ) -> double
+auto Simulate( Volume volume, double Temperatur, size_t NumEntitys, size_t seed, std::shared_ptr<IPotential> Potential, Toleranz Errors ) -> double
 {
     RandomNumbers random
         { 
@@ -221,8 +257,12 @@ auto Simulate( Volume volume, double Temperatur, size_t NumEntitys, size_t seed,
     generateInitialKomposition(State1.m_EntityPositions, random);
     generateInitialKomposition(State2.m_EntityPositions, random);
 
-    Equilibriung(State1, Potential, random, MaxError);
-    Equilibriung(State2, Potential, random, MaxError);
+    Result EquibilierungsResults1; 
+    Result EquibilierungsResults2;
+    {
+        std::jthread t1([&] () { EquibilierungsResults1 = Equilibriung(State1, Potential, random, Errors); });
+        std::jthread t2([&] () { EquibilierungsResults2 = Equilibriung(State2, Potential, random, Errors); });
+    }
 
     //Was für eine Energy nehmen wir für den Vergleich der beiden? Energy des Letzen Chunks?
     //Checken dass Die States gut sind... Also in einem Error Bereich gleich sind
@@ -248,9 +288,9 @@ int main( int argc, char* argv[] )
     double Temperatur = 0.0;
     Volume volume { Vec3D{0.0, 0.0, 0.0} };
     std::shared_ptr<IPotential> Potential = std::make_shared<LennardJonesPotential>(0.0, 0.0);
-    const double Error = 1e-3;
+    Toleranz Errors { .Absolute_Toleranz=1e-3, .Relativ_Tolerenz=1e-3 };
 
-    double erg = Simulate(volume, Temperatur, NumEntitys, seed, std::move(Potential), Error);
+    double erg = Simulate(volume, Temperatur, NumEntitys, seed, std::move(Potential), Errors);
 
     std::cout << "Avergae Potential Energy: "<< erg << "\n";
 
