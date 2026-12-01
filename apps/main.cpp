@@ -150,21 +150,30 @@ auto Sweep( SimulationState& State, double KompositionEnergy, std::shared_ptr<IP
 
 class ConvergenceMonitor
 {
+private:
+    static constexpr uint64_t NUM_CHUNKS_TO_COLELCT_FOR_MEAN = 5;
+    static constexpr size_t EXPECTED_CHUNKS_TO_COLLECT_IN_EQUILIBRIUNG = 20;
 public:
     ConvergenceMonitor( size_t NumEntitys, uint64_t Chunk, uint16_t CancelationLimit, Toleranz Errors ) : m_ChunkSize(Chunk), m_CancelationLimit(CancelationLimit), m_Errors(Errors), m_NumEntitys(NumEntitys) 
     {
-        m_SweepEnergys.reserve(20 * m_ChunkSize);
+        m_SweepEnergys.reserve(EXPECTED_CHUNKS_TO_COLLECT_IN_EQUILIBRIUNG * m_ChunkSize);
     }
 public:
     void AddSample(double Energy)
     {
         m_SweepEnergys.push_back(Energy);
 
-        if(m_SweepEnergys.size()%m_ChunkSize == 0)
+        if( !isEquibriliert && m_SweepEnergys.size()%m_ChunkSize == 0)
             EvaluateChunk();
     }
 
+    [[nodiscard]] auto getSweepEnergys() const -> std::span<const double> { return m_SweepEnergys; }
+
+
     [[nodiscard]] auto Converged() const -> bool { return m_CancelationLimit <= m_KonvergenceCounter; }
+    [[nodiscard]] auto EnoughSampelsCollected() const -> bool  { return m_SweepEnergys.size() > NUM_CHUNKS_TO_COLELCT_FOR_MEAN * m_ChunkSize; }
+
+    void StartCollecting() { m_SweepEnergys.clear(); isEquibriliert = true; }
 private:
     void EvaluateChunk()
     {
@@ -177,7 +186,6 @@ private:
         m_LastAvrage = AveragePerEntity;
     }
 
-
 private:
     std::vector<double> m_SweepEnergys;
     std::optional<double> m_LastAvrage;
@@ -187,22 +195,38 @@ private:
     const uint16_t m_CancelationLimit;
     const Toleranz m_Errors;
     const size_t m_NumEntitys;
+
+    bool isEquibriliert = false;
 };
 
-auto Equilibriung( SimulationState& StartingSimulationState, std::shared_ptr<IPotential> Potential, RandomNumbers& random, const Toleranz& Errors ) -> Result 
+auto StandartDevience( std::span<const double> Values, double Mean ) -> double
+{
+    const double sq_sum = std::transform_reduce(Values.begin(), Values.end(), 0.0, std::plus<>{}, [Mean](double x)->double{ return (x - Mean)*(x - Mean); });
+
+    return std::sqrt( sq_sum / (static_cast<double>(Values.size() - 1 )));
+}
+
+auto Mean( std::span<const double> Values, double init ) -> double { return std::reduce(Values.begin(), Values.end(), init)/static_cast<double>(Values.size()); }
+
+auto getMean( std::span<const double> Values ) -> Result
+{
+    auto mean = Mean(Values, 0.0);
+    auto std = StandartDevience(Values, mean);
+
+    return { .Mean_Value=mean, .Std=std };
+} 
+
+auto Equilibriung( SimulationState& StartingSimulationState, std::shared_ptr<IPotential> Potential, RandomNumbers& random, const Toleranz& Errors, uint64_t ChunkSize ) -> Result 
 {
     //Beides Heuristisch gewählt
-    constexpr uint64_t Chunk = 1000;
     constexpr uint16_t CancelationLimit = 5;
 
-    ConvergenceMonitor Monitor(StartingSimulationState.m_EntityPositions.size(), Chunk, CancelationLimit, Errors);
-
-    auto NumEntitys = static_cast<double>(StartingSimulationState.m_EntityPositions.size());
+    ConvergenceMonitor Monitor(StartingSimulationState.m_EntityPositions.size(), ChunkSize, CancelationLimit, Errors);
 
     double PrevEnergy = Potential->getPotentialEnergy(StartingSimulationState);
     Monitor.AddSample(PrevEnergy);
 
-    while (!Monitor.Converged()) 
+    while ( !Monitor.Converged() ) 
     {
         auto NewEnergy = Sweep(StartingSimulationState, PrevEnergy, Potential, random);
 
@@ -213,31 +237,55 @@ auto Equilibriung( SimulationState& StartingSimulationState, std::shared_ptr<IPo
         PrevEnergy = *NewEnergy;
     }
 
-    uint64_t counter = 0;
-    constexpr uint64_t NUM_MEAN_VALUES = 5 * Chunk; 
+    Monitor.StartCollecting();
 
-    std::vector<double> EquilibriumEnergys;
-    EquilibriumEnergys.reserve(NUM_MEAN_VALUES);
-    while( counter < NUM_MEAN_VALUES )
+    while( !Monitor.EnoughSampelsCollected() )
     {
         auto NewEnergy = Sweep(StartingSimulationState, PrevEnergy, Potential, random);
 
         if(!NewEnergy.has_value())
             continue;
 
-        EquilibriumEnergys.push_back(*NewEnergy);
-
-        ++counter;
+        Monitor.AddSample(*NewEnergy);
+        PrevEnergy = *NewEnergy;
     }
-    const double mean = std::reduce(EquilibriumEnergys.begin(), EquilibriumEnergys.end(), 0.0)/NumEntitys;
-    const double sq_sum = std::transform_reduce(EquilibriumEnergys.begin(), EquilibriumEnergys.end(), 0.0, std::plus<>{}, [mean](double x)->double{ return (x - mean)*(x-mean); });
 
-    return { .Mean_Value=mean, .Std=std::sqrt(sq_sum/NumEntitys) };
+    return getMean(Monitor.getSweepEnergys());
+}
+
+auto AutoKorrelation( std::span<const double> Energys, double NormValue, double MeanEnergy, size_t k ) -> double
+{
+    double erg = 0.0;
+
+    for( size_t i = 0; i < Energys.size()-k; ++i )
+        erg += (Energys[i] - MeanEnergy) * (Energys[i+k] - MeanEnergy);
+
+    return erg/NormValue;
+}
+
+auto IntegratedAutoCorrelation( std::span<const double> Energys, double LastMeanEnergy, uint64_t ChunkSize ) -> double
+{
+    double NewMeanEnergy = Mean(Energys.last(ChunkSize), LastMeanEnergy);
+
+    double NormVal = std::transform_reduce(Energys.begin(), Energys.end(), 0.0, std::plus<>{}, [&NewMeanEnergy](double x)
+                                           -> double {
+                                               return (x - NewMeanEnergy)*(x - NewMeanEnergy);
+                                           });
+    double integratedCorrelation = 0.5;
+    for( size_t i = 1; i < Energys.size(); ++i )
+        integratedCorrelation += AutoKorrelation( Energys, NormVal, NewMeanEnergy, i);
+
+    return integratedCorrelation;
 }
 
 [[nodiscard]]
 auto Simulate( Volume volume, double Temperatur, size_t NumEntitys, size_t seed, std::shared_ptr<IPotential> Potential, Toleranz Errors ) -> double
 {
+    //Completle Heuristic
+    constexpr uint64_t Chunk = 1000;
+    constexpr uint64_t EXPECTED_CHUNKS_TO_COLLECT = 50;
+    constexpr size_t NUM_THREADS = 2;
+
     RandomNumbers random
         { 
             .generator=std::mt19937(seed), 
@@ -259,13 +307,36 @@ auto Simulate( Volume volume, double Temperatur, size_t NumEntitys, size_t seed,
 
     Result EquibilierungsResults1; 
     Result EquibilierungsResults2;
-    {
-        std::jthread t1([&] () { EquibilierungsResults1 = Equilibriung(State1, Potential, random, Errors); });
-        std::jthread t2([&] () { EquibilierungsResults2 = Equilibriung(State2, Potential, random, Errors); });
-    }
+    double mean_Energy_Diffrence; 
+    double uncertanty_of_Diffrence;
+    //Problem an diesem Ansatz wie stellen wir die Diagnose. So Machen wir ja nichts als immer weider zu starten -> Zudem wäre eine Error nachricht schön
+    do {
+        {
+            std::jthread t1([&] () { EquibilierungsResults1 = Equilibriung(State1, Potential, random, Errors, Chunk); });
+            std::jthread t2([&] () { EquibilierungsResults2 = Equilibriung(State2, Potential, random, Errors, Chunk); });
+        }
 
-    //Was für eine Energy nehmen wir für den Vergleich der beiden? Energy des Letzen Chunks?
-    //Checken dass Die States gut sind... Also in einem Error Bereich gleich sind
+        mean_Energy_Diffrence = std::abs(EquibilierungsResults1.Mean_Value - EquibilierungsResults2.Mean_Value);
+        uncertanty_of_Diffrence = std::sqrt((EquibilierungsResults1.Std * EquibilierungsResults1.Std) + (EquibilierungsResults2.Std * EquibilierungsResults2.Std));
+
+    }while (mean_Energy_Diffrence > uncertanty_of_Diffrence);
+
+    //Sampels Coolecten. So lkange bis unserer Mittelwert die gewünschte genauigkeit hat. Dabei mpssen noch blocking analyse und sowas implementiert werden
+    //Berechnen neue werte nur alle paar Chunks oder so, nicht nach jedem
+    //Auto korrelation
+    std::vector<double> ResultEnergys;
+    ResultEnergys.reserve(EXPECTED_CHUNKS_TO_COLLECT * Chunk);
+    double LastMeanEnergy;
+
+    //Bedingung wird die Autokorrelation Funktion sein oder funktionieren genaueres weiß ich noch nicht
+    //Bedingugnsfunction die alles abcheckt und berechnet und autokorrelation und so aufruft
+    while (true) 
+    {
+        //Threads starten die Sammeln am Ende die ergebnis vektoiren mergen
+        //vektoren entweder als out parameter rein geben oder als return val. Beides gut i.g wenn rvo funktioniert
+    
+    }
+    
     
     return 0.0;
 }
