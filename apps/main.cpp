@@ -1,7 +1,6 @@
 #include <array>
 #include <cstdint>
 #include <functional>
-#include <future>
 #include <numeric>
 #include <optional>
 #include <span>
@@ -263,19 +262,32 @@ auto AutoKorrelation( std::span<const double> Energys, double NormValue, double 
     return erg/NormValue;
 }
 
-auto IntegratedAutoCorrelation( std::span<const double> Energys, double LastMeanEnergy, uint64_t ChunkSize ) -> double
+auto IntegratedAutoCorrelation( std::span<const double> Energys, double Mean, uint64_t ChunkSize ) -> double
 {
-    double NewMeanEnergy = Mean(Energys.last(ChunkSize), LastMeanEnergy);
-
-    double NormVal = std::transform_reduce(Energys.begin(), Energys.end(), 0.0, std::plus<>{}, [&NewMeanEnergy](double x)
+    double NormVal = std::transform_reduce(Energys.begin(), Energys.end(), 0.0, std::plus<>{}, [&Mean](double x)
                                            -> double {
-                                               return (x - NewMeanEnergy)*(x - NewMeanEnergy);
+                                               return (x - Mean)*(x - Mean);
                                            });
     double integratedCorrelation = 0.5;
     for( size_t i = 1; i < Energys.size(); ++i )
-        integratedCorrelation += AutoKorrelation( Energys, NormVal, NewMeanEnergy, i);
+        integratedCorrelation += AutoKorrelation( Energys, NormVal, Mean, i);
 
     return integratedCorrelation;
+}
+
+auto isAccurateEnough( std::span<const double> EnergyValues, double LastMeanEnergy, uint64_t ChunkSize, size_t NumEntitys, Toleranz MaxError ) -> bool
+{
+    double NewMeanEnergy = Mean(EnergyValues.last(ChunkSize), LastMeanEnergy);
+    double NewStd = StandartDevience(EnergyValues, NewMeanEnergy);
+
+    double KorrelationFaktor = IntegratedAutoCorrelation(EnergyValues, NewMeanEnergy, ChunkSize);
+    double EffektiveSampels = static_cast<double>(EnergyValues.size()) / (2*KorrelationFaktor);
+
+    double Effektive_Uncertainty = NewStd / (std::sqrt(EffektiveSampels));
+
+    double desired_Uncertainty = MaxError.Absolute_Toleranz + (MaxError.Relativ_Tolerenz * std::abs(NewMeanEnergy/static_cast<double>(NumEntitys)));
+
+    return Effektive_Uncertainty < desired_Uncertainty;
 }
 
 [[nodiscard]]
@@ -323,21 +335,16 @@ auto Simulate( Volume volume, double Temperatur, size_t NumEntitys, size_t seed,
 
     //Sampels Coolecten. So lkange bis unserer Mittelwert die gewünschte genauigkeit hat. Dabei mpssen noch blocking analyse und sowas implementiert werden
     //Berechnen neue werte nur alle paar Chunks oder so, nicht nach jedem
-    //Auto korrelation
     std::vector<double> ResultEnergys;
     ResultEnergys.reserve(EXPECTED_CHUNKS_TO_COLLECT * Chunk);
-    double LastMeanEnergy;
+    //müssen auch schauen wo wir das überhaupt setzten weil so ist es momenatna immer 0
+    double LastMeanEnergy = 0.0;
 
-    //Bedingung wird die Autokorrelation Funktion sein oder funktionieren genaueres weiß ich noch nicht
-    //Bedingugnsfunction die alles abcheckt und berechnet und autokorrelation und so aufruft
-    while (true) 
-    {
+    do {
         //Threads starten die Sammeln am Ende die ergebnis vektoiren mergen
         //vektoren entweder als out parameter rein geben oder als return val. Beides gut i.g wenn rvo funktioniert
-    
-    }
-    
-    
+    }while (!isAccurateEnough(ResultEnergys, LastMeanEnergy, NUM_THREADS * Chunk, NumEntitys, Errors));
+
     return 0.0;
 }
 
