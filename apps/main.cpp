@@ -1,3 +1,4 @@
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -48,30 +49,34 @@ auto isChangeAccepted( const SimulationState& State, double EnergyDiffrence,  Ra
     return rndm_Number <= prob;
 }
 
-void generateInitialKomposition( std::vector<Vec3D>& outPositions, std::shared_ptr<IVolume> Volume, RandomNumbers& random )
+void generateInitialKomposition( SimulationState& State, RandomNumbers& random )
 {
-    for( auto& Entity : outPositions )
-        Entity = Volume->getRandomPointInVolume(random.generator);
+    for( auto& Entity : State.m_EntityPositions )
+        Entity = State.m_Volume->getRandomPointInVolume(random.generator);
 }
 
+//Attempt Move return only an Energy delta 
 auto AttemptMove( SimulationState& State, double KompositionEnergy, std::shared_ptr<IPotential> Potential, RandomNumbers& random ) -> double
 {
     auto randomEntity = static_cast<size_t>(random.EntityDistribution(random.generator));
     Vec3D PositionPrev = State.m_EntityPositions[randomEntity];
 
+    auto NumEntitys = static_cast<double>(State.m_EntityPositions.size());
+
     State.m_EntityPositions[randomEntity] = State.m_Volume->getRandomPointInVolume(random.generator);
     double EnergyNew = Potential->getPotentialEnergy(State) / static_cast<double>(State.m_EntityPositions.size());
+    //Brauchen hier Methode die Energy Von einem Entity berechnet. Dann einmal mit pposition davor berechnen dann einmal mit position danach berechnen und abziehen
+    //Das ist dann das gesamt ernergy delta das wir auch in is chaneg accepted reingeben. aber aufaddieren tuen wir das energy delta per entity
 
     double EnergyDelta = EnergyNew - KompositionEnergy;
 
-    if( isChangeAccepted(State, EnergyDelta, random) )
+    if( isChangeAccepted(State, NumEntitys * EnergyDelta, random) )
         KompositionEnergy = EnergyNew;
     else 
         State.m_EntityPositions[randomEntity] = PositionPrev;
 
     return KompositionEnergy;
 }
-
 
 class ConvergenceMonitor
 {
@@ -116,7 +121,7 @@ private:
 
 void CollectSampels( std::vector<double>& outSampels, SimulationState& State, std::shared_ptr<IPotential> Potential, size_t NumSampels, RandomNumbers& random )
 {
-    double PrevEnergy = Potential->getPotentialEnergy(State);
+    double PrevEnergy = Potential->getPotentialEnergy(State)/static_cast<double>(State.m_EntityPositions.size());
     while( outSampels.size() < NumSampels )
     {
         auto NewEnergy = AttemptMove(State, PrevEnergy, Potential, random);
@@ -134,7 +139,7 @@ auto Equilibriung( SimulationState& StartingSimulationState, std::shared_ptr<IPo
 
     ConvergenceMonitor Monitor(StartingSimulationState.m_EntityPositions.size(), ChunkSize, CancelationLimit, Errors);
 
-    double PrevEnergy = Potential->getPotentialEnergy(StartingSimulationState);
+    double PrevEnergy = Potential->getPotentialEnergy(StartingSimulationState)/static_cast<double>(StartingSimulationState.m_EntityPositions.size());
     Monitor.AddSample(PrevEnergy);
 
     while ( !Monitor.Converged() ) 
@@ -175,60 +180,62 @@ auto Simulate( std::shared_ptr<IVolume> Volume, double Temperatur, size_t NumEnt
     constexpr size_t NUM_THREADS = 2;
     assert(NumEntitys > 0);
 
-    RandomNumbers random1
-        { 
-            .generator=std::mt19937(seed), 
-            .ProbabilityDistribution=std::uniform_real_distribution<>(0.0, 1.0),
-            .EntityDistribution=std::uniform_int_distribution<>(0, static_cast<int>(NumEntitys)-1),
-        };
-    RandomNumbers random2
-        { 
-            .generator=std::mt19937(seed), 
-            .ProbabilityDistribution=std::uniform_real_distribution<>(0.0, 1.0),
-            .EntityDistribution=std::uniform_int_distribution<>(0, static_cast<int>(NumEntitys)-1),
-        };
+    std::array<RandomNumbers, NUM_THREADS> RandomGenerators;
+    std::array<SimulationState, NUM_THREADS> States;
+    std::array<std::vector<double>, NUM_THREADS> StateCollectedSampels{};
 
-    SimulationState State1 { .m_Volume=Volume, .m_Temperatur=Temperatur, .BoltzmanFaktor=1/(Temperatur*kb), .m_EntityPositions=std::vector<Vec3D>(NumEntitys) };
-    SimulationState State2 { .m_Volume=Volume->clone(), .m_Temperatur=Temperatur, .BoltzmanFaktor=1/(Temperatur*kb), .m_EntityPositions=std::vector<Vec3D>(NumEntitys) };
+    for( size_t i = 0; i < NUM_THREADS; ++i )
+    {
+        RandomGenerators[i] = RandomNumbers
+            {
+                .generator=std::mt19937(seed+i), 
+                .ProbabilityDistribution=std::uniform_real_distribution<>(0.0, 1.0),
+                .EntityDistribution=std::uniform_int_distribution<>(0, static_cast<int>(NumEntitys)-1),
+            };
 
-    generateInitialKomposition(State1.m_EntityPositions, State1.m_Volume, random1);
-    generateInitialKomposition(State2.m_EntityPositions, State2.m_Volume, random2);
+        States[i] = SimulationState { .m_Volume=Volume->clone(), .m_Temperatur=Temperatur, .BoltzmanFaktor=1/(Temperatur*kb), .m_EntityPositions=std::vector<Vec3D>(NumEntitys) };
+        generateInitialKomposition(States[i], RandomGenerators[i]);
 
-    StatisticResult<double> EquibilierungsResults1; 
-    StatisticResult<double> EquibilierungsResults2;
+        StateCollectedSampels[i].reserve(Chunk);
+    }
+
+
+    std::array<StatisticResult<double>, NUM_THREADS> EquilibriumResults;
+
     double mean_Energy_Diffrence; 
     double uncertanty_of_Diffrence;
     //Problem an diesem Ansatz wie stellen wir die Diagnose. So Machen wir ja nichts als immer weider zu starten -> Zudem wäre eine Error nachricht schön
     do {
         {
-            std::jthread t1([&] () { EquibilierungsResults1 = Equilibriung(State1, Potential, random1, Errors, Chunk); });
-            std::jthread t2([&] () { EquibilierungsResults2 = Equilibriung(State2, Potential, random2, Errors, Chunk); });
+            std::array<std::jthread, NUM_THREADS> Threads;
+            for( size_t i = 0; i < NUM_THREADS; ++i )
+                Threads[i] = std::jthread([&] () { EquilibriumResults[i] = Equilibriung(States[i], Potential, RandomGenerators[i], Errors, Chunk); });
         }
 
-        mean_Energy_Diffrence = std::abs(EquibilierungsResults1.Mean_Value - EquibilierungsResults2.Mean_Value);
-        uncertanty_of_Diffrence = std::sqrt((EquibilierungsResults1.Uncertainty * EquibilierungsResults1.Uncertainty) + (EquibilierungsResults2.Uncertainty* EquibilierungsResults2.Uncertainty));
+        //TODO: Temporary
+        mean_Energy_Diffrence = std::abs(EquilibriumResults[0].Mean_Value - EquilibriumResults[1].Mean_Value);
+        uncertanty_of_Diffrence = std::sqrt((EquilibriumResults[0].Uncertainty * EquilibriumResults[1].Uncertainty) + (EquilibriumResults[0].Uncertainty* EquilibriumResults[1].Uncertainty));
 
     }while (mean_Energy_Diffrence > uncertanty_of_Diffrence);
 
     double MeanEnergy = 0.0;
     std::vector<double> ResultEnergys;
-    ResultEnergys.reserve(EXPECTED_CHUNKS_TO_COLLECT * Chunk);
+    ResultEnergys.reserve(EXPECTED_CHUNKS_TO_COLLECT * NUM_THREADS *  Chunk);
 
-    std::vector<double> ChunkCollectedSampels1;
-    std::vector<double> ChunkCollectedSampels2;
-    ChunkCollectedSampels1.reserve(Chunk);
-    ChunkCollectedSampels2.reserve(Chunk);
     do {
         {
-            std::jthread t1([&](){ CollectSampels(ChunkCollectedSampels1, State1,  Potential, Chunk, random1);});
-            std::jthread t2([&](){ CollectSampels(ChunkCollectedSampels2, State2,  Potential, Chunk, random2);});
+            std::array<std::jthread, NUM_THREADS> Threads;
+            for( size_t i = 0; i < NUM_THREADS; ++i )
+                Threads[i] = std::jthread([&](){ CollectSampels(StateCollectedSampels[i], States[i],  Potential, Chunk, RandomGenerators[i]);});
         }
 
-        ResultEnergys.insert(ResultEnergys.end(), ChunkCollectedSampels1.begin(), ChunkCollectedSampels1.end());
-        ResultEnergys.insert(ResultEnergys.end(), ChunkCollectedSampels2.begin(), ChunkCollectedSampels2.end());
 
-        ChunkCollectedSampels1.clear();
-        ChunkCollectedSampels2.clear();
+        for ( size_t i = 0; i < NUM_THREADS; ++i )
+        {
+            ResultEnergys.insert(ResultEnergys.end(), StateCollectedSampels[i].begin(), StateCollectedSampels[i].end());
+
+            StateCollectedSampels[i].clear();
+        }
 
         MeanEnergy = Mean<double>(ResultEnergys);
 
