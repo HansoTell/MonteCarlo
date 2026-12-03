@@ -3,6 +3,7 @@
 #include "Simulation.h"
 
 #include <cmath>
+#include <cstddef>
 
 
 namespace MonteCarlo 
@@ -12,6 +13,7 @@ class IPotential
 public:
     virtual ~IPotential() = default;
     [[nodiscard]] virtual auto getPotentialEnergy( const SimulationState& ) const -> double = 0;
+    [[nodiscard]] virtual auto getEntityPotentialEnergy( const SimulationState&, size_t index ) const -> double = 0;
 };
 
 class LennardJonesPotential : public IPotential
@@ -35,8 +37,30 @@ public:
 
         return ResultingEnergy;
     }
+
+    [[nodiscard]] auto getEntityPotentialEnergy( const SimulationState& State, size_t index ) const -> double override
+    {
+        const auto& Positions = State.m_EntityPositions;
+        const auto& EntityPosition = Positions[index];
+        double ResulitingEnergy = 0.0;
+        for( size_t i = 0; i < Positions.size(); ++i )
+        {
+            if( i == index )
+                continue;
+            const double distance = (EntityPosition - Positions[i]).EukNorm();
+            ResulitingEnergy += EnergyFunction(distance);
+        }
+
+        return ResulitingEnergy;
+    }
 public:
     LennardJonesPotential( double epsilon, double sigma ) : m_epsilon(epsilon), m_sigma(sigma) {}
+private:
+    [[nodiscard]] auto EnergyFunction( double distance ) const -> double
+    { 
+        double LJConstant = m_sigma/distance;
+        return 4 * m_epsilon * ( std::pow(LJConstant, 2 * LJExponent) - std::pow(LJConstant, LJExponent) ); 
+    }
 private:
     double m_epsilon;
     double m_sigma;

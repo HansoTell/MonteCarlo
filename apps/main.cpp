@@ -55,33 +55,40 @@ void generateInitialKomposition( SimulationState& State, RandomNumbers& random )
         Entity = State.m_Volume->getRandomPointInVolume(random.generator);
 }
 
-//Attempt Move return only an Energy delta 
 auto AttemptMove( SimulationState& State, double KompositionEnergy, std::shared_ptr<IPotential> Potential, RandomNumbers& random ) -> double
 {
     auto randomEntity = static_cast<size_t>(random.EntityDistribution(random.generator));
     Vec3D PositionPrev = State.m_EntityPositions[randomEntity];
+    double EntityEnergyPrev = Potential->getEntityPotentialEnergy(State, randomEntity);
 
     auto NumEntitys = static_cast<double>(State.m_EntityPositions.size());
 
     State.m_EntityPositions[randomEntity] = State.m_Volume->getRandomPointInVolume(random.generator);
-    double EnergyNew = Potential->getPotentialEnergy(State) / static_cast<double>(State.m_EntityPositions.size());
-    //Brauchen hier Methode die Energy Von einem Entity berechnet. Dann einmal mit pposition davor berechnen dann einmal mit position danach berechnen und abziehen
-    //Das ist dann das gesamt ernergy delta das wir auch in is chaneg accepted reingeben. aber aufaddieren tuen wir das energy delta per entity
+    double EntityEnergynew = Potential->getEntityPotentialEnergy(State, randomEntity);
 
-    double EnergyDelta = EnergyNew - KompositionEnergy;
+    double EnergyDelta = EntityEnergynew - EntityEnergyPrev;
 
-    if( isChangeAccepted(State, NumEntitys * EnergyDelta, random) )
-        KompositionEnergy = EnergyNew;
+    if( isChangeAccepted(State, EnergyDelta, random) )
+        KompositionEnergy += (EnergyDelta/NumEntitys);
     else 
         State.m_EntityPositions[randomEntity] = PositionPrev;
 
     return KompositionEnergy;
 }
 
+auto Sweep( SimulationState& State, double KompositionEnergy, std::shared_ptr<IPotential> Potential, RandomNumbers& random) -> double
+{
+    double EnergyNew = KompositionEnergy;
+    for( size_t i = 0; i < State.m_EntityPositions.size(); ++i )
+        EnergyNew = AttemptMove(State, EnergyNew, Potential, random);
+
+    return EnergyNew;
+}
+
 class ConvergenceMonitor
 {
 public:
-    ConvergenceMonitor( size_t NumEntitys, uint64_t Chunk, uint16_t CancelationLimit, Toleranz<double> Errors ) : m_ChunkSize(Chunk), m_CancelationLimit(CancelationLimit), m_Errors(Errors), m_NumEntitys(NumEntitys) 
+    ConvergenceMonitor( uint64_t Chunk, uint16_t CancelationLimit, Toleranz<double> Errors ) : m_ChunkSize(Chunk), m_CancelationLimit(CancelationLimit), m_Errors(Errors)
     {
         m_SweepEnergys.reserve(m_ChunkSize);
     }
@@ -116,7 +123,6 @@ private:
     const uint64_t m_ChunkSize;
     const uint16_t m_CancelationLimit;
     const Toleranz<double> m_Errors;
-    const size_t m_NumEntitys;
 };
 
 void CollectSampels( std::vector<double>& outSampels, SimulationState& State, std::shared_ptr<IPotential> Potential, size_t NumSampels, RandomNumbers& random )
@@ -124,7 +130,7 @@ void CollectSampels( std::vector<double>& outSampels, SimulationState& State, st
     double PrevEnergy = Potential->getPotentialEnergy(State)/static_cast<double>(State.m_EntityPositions.size());
     while( outSampels.size() < NumSampels )
     {
-        auto NewEnergy = AttemptMove(State, PrevEnergy, Potential, random);
+        auto NewEnergy = Sweep(State, PrevEnergy, Potential, random);
 
         outSampels.push_back(NewEnergy);
         PrevEnergy = NewEnergy;
@@ -137,14 +143,14 @@ auto Equilibriung( SimulationState& StartingSimulationState, std::shared_ptr<IPo
     constexpr uint16_t CancelationLimit = 5;
     constexpr uint64_t NUM_CHUNKS_TO_COLELCT_FOR_MEAN = 10;
 
-    ConvergenceMonitor Monitor(StartingSimulationState.m_EntityPositions.size(), ChunkSize, CancelationLimit, Errors);
+    ConvergenceMonitor Monitor(ChunkSize, CancelationLimit, Errors);
 
     double PrevEnergy = Potential->getPotentialEnergy(StartingSimulationState)/static_cast<double>(StartingSimulationState.m_EntityPositions.size());
     Monitor.AddSample(PrevEnergy);
 
     while ( !Monitor.Converged() ) 
     {
-        auto NewEnergy = AttemptMove(StartingSimulationState, PrevEnergy, Potential, random);
+        auto NewEnergy = Sweep(StartingSimulationState, PrevEnergy, Potential, random);
 
         Monitor.AddSample(NewEnergy);
         PrevEnergy = NewEnergy;
