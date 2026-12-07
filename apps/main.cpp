@@ -1,6 +1,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <cassert>
 #include <cmath>
@@ -163,22 +164,15 @@ auto Equilibriung( SimulationState& StartingSimulationState, std::shared_ptr<IPo
     return getMean<double>(CollectedEnergys);
 }
 
-auto isAccurateEnough( std::span<const double> EnergyValues, double MeanEnergy, size_t NumEntitys, Toleranz<double> MaxError ) -> bool
+auto isAccurateEnough( StatisticResult<double> EnergyStats, Toleranz<double> MaxError ) -> bool
 {
-    double NewStd = StandartDevience(EnergyValues, MeanEnergy);
+    double desired_Uncertainty = MaxError.Absolute_Toleranz + (MaxError.Relativ_Toleranz * std::abs(EnergyStats.Mean_Value));
 
-    double KorrelationFaktor = IntegratedAutoCorrelation(EnergyValues, MeanEnergy );
-    double EffektiveSampels = static_cast<double>(EnergyValues.size()) / (2*KorrelationFaktor);
-
-    double Effektive_Uncertainty = NewStd / (std::sqrt(EffektiveSampels));
-
-    double desired_Uncertainty = MaxError.Absolute_Toleranz + (MaxError.Relativ_Toleranz * std::abs(MeanEnergy));
-
-    return Effektive_Uncertainty < desired_Uncertainty;
+    return EnergyStats.Uncertainty < desired_Uncertainty;
 }
 
 [[nodiscard]]
-auto Simulate( std::shared_ptr<IVolume> Volume, double Temperatur, size_t NumEntitys, size_t seed, std::shared_ptr<IPotential> Potential, Toleranz<double> Errors ) -> double
+auto Simulate( std::shared_ptr<IVolume> Volume, double Temperatur, size_t NumEntitys, size_t seed, std::shared_ptr<IPotential> Potential, Toleranz<double> Errors, size_t Max_Sweeps ) -> StatisticResult<double>
 {
     //Completle Heuristic
     constexpr uint64_t Chunk = 1000;
@@ -190,11 +184,15 @@ auto Simulate( std::shared_ptr<IVolume> Volume, double Temperatur, size_t NumEnt
     std::array<SimulationState, NUM_THREADS> States;
     std::array<std::vector<double>, NUM_THREADS> StateCollectedSampels{};
 
+    std::seed_seq seed_generator{seed};
+    std::array<uint32_t, NUM_THREADS> seeds_for_threads;
+    seed_generator.generate(seeds_for_threads.begin(), seeds_for_threads.end());
+
     for( size_t i = 0; i < NUM_THREADS; ++i )
     {
         RandomGenerators[i] = RandomNumbers
             {
-                .generator=std::mt19937(seed+i), 
+                .generator=std::mt19937(seeds_for_threads[i]), 
                 .ProbabilityDistribution=std::uniform_real_distribution<>(0.0, 1.0),
                 .EntityDistribution=std::uniform_int_distribution<>(0, static_cast<int>(NumEntitys)-1),
             };
@@ -202,7 +200,7 @@ auto Simulate( std::shared_ptr<IVolume> Volume, double Temperatur, size_t NumEnt
         States[i] = SimulationState { .m_Volume=Volume->clone(), .m_Temperatur=Temperatur, .BoltzmanFaktor=1/(Temperatur*kb), .m_EntityPositions=std::vector<Vec3D>(NumEntitys) };
         generateInitialKomposition(States[i], RandomGenerators[i]);
 
-        StateCollectedSampels[i].reserve(Chunk);
+        StateCollectedSampels[i].reserve( EXPECTED_CHUNKS_TO_COLLECT * Chunk);
     }
 
 
@@ -224,10 +222,8 @@ auto Simulate( std::shared_ptr<IVolume> Volume, double Temperatur, size_t NumEnt
 
     }while (mean_Energy_Diffrence > uncertanty_of_Diffrence);
 
-    double MeanEnergy = 0.0;
-    std::vector<double> ResultEnergys;
-    ResultEnergys.reserve(EXPECTED_CHUNKS_TO_COLLECT * NUM_THREADS *  Chunk);
-
+    size_t SweepCounter = 0;
+    StatisticResult<double> MeanEnergy;
     do {
         {
             std::array<std::jthread, NUM_THREADS> Threads;
@@ -235,17 +231,11 @@ auto Simulate( std::shared_ptr<IVolume> Volume, double Temperatur, size_t NumEnt
                 Threads[i] = std::jthread([&](){ CollectSampels(StateCollectedSampels[i], States[i],  Potential, Chunk, RandomGenerators[i]);});
         }
 
+        MeanEnergy = CombineSampels<double>(StateCollectedSampels);
 
-        for ( size_t i = 0; i < NUM_THREADS; ++i )
-        {
-            ResultEnergys.insert(ResultEnergys.end(), StateCollectedSampels[i].begin(), StateCollectedSampels[i].end());
+        SweepCounter += NUM_THREADS * Chunk;
 
-            StateCollectedSampels[i].clear();
-        }
-
-        MeanEnergy = Mean<double>(ResultEnergys);
-
-    }while (!isAccurateEnough(ResultEnergys, MeanEnergy, NumEntitys, Errors));
+    }while (!isAccurateEnough(MeanEnergy, Errors) || SweepCounter > Max_Sweeps );
 
     return MeanEnergy;
 }
@@ -270,9 +260,9 @@ int main( int argc, char* argv[] )
     std::shared_ptr<IPotential> Potential = std::make_shared<LennardJonesPotential>(0.0, 0.0);
     Toleranz<double> Errors { .Absolute_Toleranz=1e-3, .Relativ_Toleranz=1e-3 };
 
-    double erg = Simulate(volume, Temperatur, NumEntitys, seed, std::move(Potential), Errors);
+    auto erg = Simulate(volume, Temperatur, NumEntitys, seed, std::move(Potential), Errors, 200000);
 
-    std::cout << "Avergae Potential Energy: "<< erg << "\n";
+    std::cout << "Avergae Potential Energy: "<< erg.Mean_Value << "\n";
 
     return 0;
 }
