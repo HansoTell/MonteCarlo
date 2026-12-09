@@ -1,11 +1,13 @@
 #pragma once
 
 #include <cassert>
+#include <cstddef>
 #include <numeric>
 #include <span>
 #include <cmath>
 #include <type_traits>
 #include <vector>
+#include <ranges>
 
 namespace Math 
 {
@@ -101,5 +103,32 @@ auto CombineSampels( std::span<const std::vector<T>> SampelSeries ) -> Statistic
     auto combined_Uncertainty = 1/std::sqrt(combined_Uncertainty_Inverse_Squared);
 
     return { combined_Mean, combined_Uncertainty };
+}
+
+auto GelmanRubingStatistic( std::span<const std::vector<double>> MarkovChains ) -> double
+{
+    assert(MarkovChains.size() > 0);
+    for( const auto& vec : MarkovChains ) assert(vec.size() == MarkovChains[0].size());
+
+    size_t J = MarkovChains.size();
+    size_t NumSampelsPerChain = MarkovChains[0].size();
+
+    std::vector<double> MarkovChainsMeanValue(J);
+    for( size_t i = 0; i < J; ++i ) 
+        MarkovChainsMeanValue[i] = Mean<double>(MarkovChains[i]);
+
+    auto MeanofMarkovChainMeans = Mean<double>(MarkovChainsMeanValue);
+
+    auto VarianceOfMeansOfChains =  static_cast<double>(NumSampelsPerChain) * StandartDevience<double>(MarkovChainsMeanValue, MeanofMarkovChainMeans);
+
+    auto MarkovChainStandartDevience = std::views::iota(size_t{0}, MarkovChains.size()) | std::views::transform([&]( size_t i ){
+        return StandartDevience<double>(MarkovChains[i], MarkovChainsMeanValue[i]);
+    });
+    double MeanVarianceOfAllChains = std::reduce(MarkovChainStandartDevience.begin(), MarkovChainStandartDevience.end(), 0.0) / static_cast<double>(J);
+
+    auto NumSampelsPerChainD = static_cast<double>(NumSampelsPerChain);
+    double R = (((NumSampelsPerChainD-1)/NumSampelsPerChainD) * MeanVarianceOfAllChains + (1/NumSampelsPerChainD) * VarianceOfMeansOfChains)/MeanVarianceOfAllChains;
+
+    return R;
 }
 }
