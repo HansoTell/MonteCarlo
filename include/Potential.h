@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Simulation.h"
+#include "SimulationState.h"
 
 #include <cmath>
 #include <cstddef>

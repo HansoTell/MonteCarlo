@@ -50,7 +50,7 @@ template<Arithmetic T, FloatingPoint ReturnVal = double>
 auto Mean( std::span<const T> Values ) ->ReturnVal  {  assert(Values.size()>0); return std::reduce(Values.begin(), Values.end(), T{0})/static_cast<ReturnVal>(Values.size()); }
 
 template<Arithmetic T, FloatingPoint ReturnVal = double>
-auto AutoKorrelation( std::span<const T> Energys, ReturnVal MeanEnergy, size_t k ) -> double
+auto AutoKorrelation( std::span<const T> Energys, ReturnVal MeanEnergy, size_t k ) -> ReturnVal
 {
     assert(k < Energys.size());
 
@@ -67,7 +67,7 @@ auto AutoKorrelation( std::span<const T> Energys, ReturnVal MeanEnergy, size_t k
 }
 
 template<Arithmetic T, FloatingPoint ReturnVal = double>
-auto IntegratedAutoCorrelation( std::span<const T> Energys, ReturnVal Mean ) -> double
+auto IntegratedAutoCorrelation( std::span<const T> Energys, ReturnVal Mean ) -> ReturnVal 
 {
     ReturnVal integratedCorrelation = 0.5;
     for( size_t i = 1; i < Energys.size(); ++i )
@@ -77,12 +77,34 @@ auto IntegratedAutoCorrelation( std::span<const T> Energys, ReturnVal Mean ) -> 
 }
 
 template<Arithmetic T, FloatingPoint ReturnVal = double>
+auto NeedleManWunschIntegratedAutokorrelation( std::span<const T> Energys, ReturnVal Mean ) -> ReturnVal 
+{
+    size_t k = 0;
+    size_t half = Energys.size()/2;
+
+    ReturnVal integratedAutoKorrelation = -0.5;
+    for( ; k < half; k ++)
+    {
+        ReturnVal Autokorrelation1 = AutoKorrelation<T, ReturnVal>(Energys, Mean, 2*k);
+        ReturnVal Autokorrelation2 = AutoKorrelation<T, ReturnVal>(Energys, Mean, (2*k)+1);
+
+        ReturnVal AutokKorrelationSum = Autokorrelation1 + Autokorrelation2;
+        if( AutokKorrelationSum < ReturnVal{0} )
+            break;
+
+        integratedAutoKorrelation += AutokKorrelationSum; 
+    }
+
+    return integratedAutoKorrelation;
+}
+
+template<Arithmetic T, FloatingPoint ReturnVal = double>
 auto getMean( std::span<const T> Values ) -> StatisticResult<ReturnVal>
 {
     auto mean = Mean<T, ReturnVal>(Values);
     auto std = StandartDevience<T, ReturnVal>(Values, mean);
 
-    auto KorrelationFaktor = IntegratedAutoCorrelation<T, ReturnVal>(Values, mean);
+    auto KorrelationFaktor = NeedleManWunschIntegratedAutokorrelation<T, ReturnVal>(Values, mean);
     auto EffektiveSampels = static_cast<ReturnVal>(Values.size()) / (2*KorrelationFaktor);
 
     ReturnVal Effektive_Uncertainty = std / (std::sqrt(EffektiveSampels));
