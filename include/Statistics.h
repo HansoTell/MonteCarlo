@@ -32,12 +32,18 @@ struct Toleranz
 };
 
 template<Arithmetic T, FloatingPoint ReturnVal = double>
-auto StandartDevience( std::span<const T> Values, ReturnVal Mean ) ->ReturnVal 
+auto StandartDevienceSquared( std::span<const T> Values, ReturnVal Mean ) -> ReturnVal
 {
     assert(Values.size() > 1);
     const double sq_sum = std::transform_reduce(Values.begin(), Values.end(), T{0}, std::plus<>{}, [Mean](T x)->ReturnVal{ return (x - Mean)*(x - Mean); });
 
-    return std::sqrt( sq_sum / (static_cast<ReturnVal>(Values.size() - 1 )));
+    return  sq_sum / (static_cast<ReturnVal>(Values.size() - 1 ));
+}
+
+template<Arithmetic T, FloatingPoint ReturnVal = double>
+auto StandartDevience( std::span<const T> Values, ReturnVal Mean ) ->ReturnVal 
+{
+    return std::sqrt(StandartDevienceSquared<T, ReturnVal>(Values, Mean));
 }
 
 template<Arithmetic T, FloatingPoint ReturnVal = double>
@@ -107,7 +113,7 @@ auto CombineSampels( std::span<const std::vector<T>> SampelSeries ) -> Statistic
 
 auto GelmanRubingStatistic( std::span<const std::vector<double>> MarkovChains ) -> double
 {
-    assert(MarkovChains.size() > 0);
+    assert(MarkovChains.size() > 1);
     for( const auto& vec : MarkovChains ) assert(vec.size() == MarkovChains[0].size());
 
     size_t J = MarkovChains.size();
@@ -119,16 +125,33 @@ auto GelmanRubingStatistic( std::span<const std::vector<double>> MarkovChains ) 
 
     auto MeanofMarkovChainMeans = Mean<double>(MarkovChainsMeanValue);
 
-    auto VarianceOfMeansOfChains =  static_cast<double>(NumSampelsPerChain) * StandartDevience<double>(MarkovChainsMeanValue, MeanofMarkovChainMeans);
+    //B
+    auto VarianceOfMeansOfChains =  static_cast<double>(NumSampelsPerChain) * StandartDevienceSquared<double>(MarkovChainsMeanValue, MeanofMarkovChainMeans);
 
+    //W
     auto MarkovChainStandartDevience = std::views::iota(size_t{0}, MarkovChains.size()) | std::views::transform([&]( size_t i ){
-        return StandartDevience<double>(MarkovChains[i], MarkovChainsMeanValue[i]);
+        return StandartDevienceSquared<double>(MarkovChains[i], MarkovChainsMeanValue[i]);
     });
-    double MeanVarianceOfAllChains = std::reduce(MarkovChainStandartDevience.begin(), MarkovChainStandartDevience.end(), 0.0) / static_cast<double>(J);
+    double MeanVarianceOfAllChains = std::accumulate(MarkovChainStandartDevience.begin(), MarkovChainStandartDevience.end(), 0.0) / (static_cast<double>(J));
 
     auto NumSampelsPerChainD = static_cast<double>(NumSampelsPerChain);
     double R = (((NumSampelsPerChainD-1)/NumSampelsPerChainD) * MeanVarianceOfAllChains + (1/NumSampelsPerChainD) * VarianceOfMeansOfChains)/MeanVarianceOfAllChains;
 
-    return R;
+    return std::sqrt(R);
+}
+
+auto areMarkovChainsKonverged( std::span<const std::vector<double>> MarkovChains ) -> bool
+{
+    constexpr double KonvergenceUpperBound = 1.01;
+    std::vector<std::vector<double>> HalfChains;
+    for( const auto& chain : MarkovChains )
+    {
+        size_t half = chain.size()/2;
+        HalfChains.emplace_back(chain.begin(), chain.begin() + half);
+        HalfChains.emplace_back(chain.end(), chain.end() - half);
+    }
+    double R = GelmanRubingStatistic(HalfChains);
+
+    return R < KonvergenceUpperBound;
 }
 }

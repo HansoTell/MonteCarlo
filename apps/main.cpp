@@ -1,7 +1,6 @@
 #include <array>
 #include <cstdint>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <cassert>
 #include <cmath>
@@ -20,10 +19,17 @@
 #include "Statistics.h"
 #include "Simulation.h"
 #include "Potential.h"
+#include "Result.h"
 
 using namespace MonteCarlo;
 using namespace Math;
 
+
+
+enum class ErrorCodes : uint8_t { NONE = 0, NOT_KONVERGED, MAX_SWEEPS_EXCEEDED }; 
+
+template<typename T>
+using Result  = Error::Result<T, ErrorCodes>;
 
 struct RandomNumbers
 {
@@ -138,7 +144,7 @@ void CollectSampels( std::vector<double>& outSampels, SimulationState& State, st
     }
 }
 
-auto Equilibriung( SimulationState& StartingSimulationState, std::shared_ptr<IPotential> Potential, RandomNumbers& random, const Toleranz<double>& Errors, uint64_t ChunkSize ) -> StatisticResult<double> 
+auto Equilibriung( SimulationState& StartingSimulationState, std::shared_ptr<IPotential> Potential, RandomNumbers& random, const Toleranz<double>& Errors, uint64_t ChunkSize ) -> std::vector<double> 
 {
     //Beides Heuristisch gewählt
     constexpr uint16_t CancelationLimit = 5;
@@ -161,7 +167,7 @@ auto Equilibriung( SimulationState& StartingSimulationState, std::shared_ptr<IPo
     CollectedEnergys.reserve(NUM_CHUNKS_TO_COLELCT_FOR_MEAN * ChunkSize);
     CollectSampels(CollectedEnergys, StartingSimulationState, Potential, NUM_CHUNKS_TO_COLELCT_FOR_MEAN * ChunkSize, random);
 
-    return getMean<double>(CollectedEnergys);
+    return CollectedEnergys;
 }
 
 auto isAccurateEnough( StatisticResult<double> EnergyStats, Toleranz<double> MaxError ) -> bool
@@ -172,7 +178,7 @@ auto isAccurateEnough( StatisticResult<double> EnergyStats, Toleranz<double> Max
 }
 
 [[nodiscard]]
-auto Simulate( std::shared_ptr<IVolume> Volume, double Temperatur, size_t NumEntitys, size_t seed, std::shared_ptr<IPotential> Potential, Toleranz<double> Errors, size_t Max_Sweeps ) -> StatisticResult<double>
+auto Simulate( std::shared_ptr<IVolume> Volume, double Temperatur, size_t NumEntitys, size_t seed, std::shared_ptr<IPotential> Potential, Toleranz<double> Errors, size_t Max_Sweeps ) -> Result<StatisticResult<double>>
 {
     //Completle Heuristic
     constexpr uint64_t Chunk = 1000;
@@ -203,25 +209,23 @@ auto Simulate( std::shared_ptr<IVolume> Volume, double Temperatur, size_t NumEnt
         StateCollectedSampels[i].reserve( EXPECTED_CHUNKS_TO_COLLECT * Chunk);
     }
 
-
-    std::array<StatisticResult<double>, NUM_THREADS> EquilibriumResults;
-
-    double mean_Energy_Diffrence; 
-    double uncertanty_of_Diffrence;
-    //Problem an diesem Ansatz wie stellen wir die Diagnose. So Machen wir ja nichts als immer weider zu starten -> Zudem wäre eine Error nachricht schön
-    do {
+    //Equilibrium Phase
+    constexpr size_t Num_EquilibriumRetrys = 5;
+    std::array<std::vector<double>, NUM_THREADS> EquilibriumResults;
+    for( size_t k = 0; k < Num_EquilibriumRetrys; ++k )
+    {
         {
             std::array<std::jthread, NUM_THREADS> Threads;
             for( size_t i = 0; i < NUM_THREADS; ++i )
-                Threads[i] = std::jthread([&] () { EquilibriumResults[i] = Equilibriung(States[i], Potential, RandomGenerators[i], Errors, Chunk); });
+                Threads[i] = std::jthread([&] () { EquilibriumResults[i] = Equilibriung(States[i], Potential, RandomGenerators[i], Errors, (k+1) * Chunk); });
         }
 
-        //TODO: Temporary
-        mean_Energy_Diffrence = std::abs(EquilibriumResults[0].Mean_Value - EquilibriumResults[1].Mean_Value);
-        uncertanty_of_Diffrence = std::sqrt((EquilibriumResults[0].Uncertainty * EquilibriumResults[1].Uncertainty) + (EquilibriumResults[0].Uncertainty* EquilibriumResults[1].Uncertainty));
+        if( areMarkovChainsKonverged(EquilibriumResults) ) break;
+        if( k+1 == Num_EquilibriumRetrys )
+            return Error::make_error(ErrorCodes::NOT_KONVERGED, "Max Number of Equilibrium Retrys Exceeded");
+    }
 
-    }while (mean_Energy_Diffrence > uncertanty_of_Diffrence);
-
+    //Collection Phase
     size_t SweepCounter = 0;
     StatisticResult<double> MeanEnergy;
     do {
@@ -235,7 +239,10 @@ auto Simulate( std::shared_ptr<IVolume> Volume, double Temperatur, size_t NumEnt
 
         SweepCounter += NUM_THREADS * Chunk;
 
-    }while (!isAccurateEnough(MeanEnergy, Errors) || SweepCounter > Max_Sweeps );
+        if( SweepCounter > Max_Sweeps )
+            return Error::make_error(ErrorCodes::MAX_SWEEPS_EXCEEDED, "Desired Uncertainty Could not be reached in Maximum Allowed Sweeps");
+
+    }while ( !isAccurateEnough(MeanEnergy, Errors) );
 
     return MeanEnergy;
 }
@@ -262,7 +269,7 @@ int main( int argc, char* argv[] )
 
     auto erg = Simulate(volume, Temperatur, NumEntitys, seed, std::move(Potential), Errors, 200000);
 
-    std::cout << "Avergae Potential Energy: "<< erg.Mean_Value << "\n";
+    std::cout << "Avergae Potential Energy: "<< erg.value().Mean_Value << "\n";
 
     return 0;
 }
