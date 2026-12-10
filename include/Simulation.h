@@ -26,25 +26,30 @@ private:
     static constexpr size_t Num_EquilibriumRetrys = 5;
 public:
     [[nodiscard]]
-    auto Simulate( std::shared_ptr<IVolume> Volume, double Temperatur, size_t NumEntitys, size_t seed, std::shared_ptr<IPotential> Potential, Math::Toleranz<double> Errors, size_t Max_Sweeps ) -> Result<Math::StatisticResult<double>>;
+    auto Simulate( size_t MaxSweeps, Math::Toleranz<double> Toleranz ) -> Result<Math::StatisticResult<double>>;
 
+    void setTemperatur( double NewTemperatur ){ m_State.m_Temperatur = NewTemperatur; }
+    void setPotential( std::shared_ptr<IPotential> Potential ) { m_Potential = Potential; }
+    void setVolume ( std::shared_ptr<IVolume> Volume ) { m_State.m_Volume = Volume; }
+    void setNumEntitys( size_t NumEntitys ) { m_State.NumEntitys = NumEntitys; }
 public:
-    MonteCarloSimulation( std::shared_ptr<IVolume> Volume, std::shared_ptr<IPotential> Potential, double Temperatur, size_t NumEntitys, size_t seed, Math::Toleranz<double> Toleranz, size_t MaxSweeps );
+    MonteCarloSimulation( std::shared_ptr<IVolume> Volume, std::shared_ptr<IPotential> Potential, double Temperatur, size_t NumEntitys, size_t seed );
     MonteCarloSimulation( const MonteCarloSimulation& ) = delete;
     MonteCarloSimulation(MonteCarloSimulation&&) = delete;
     ~MonteCarloSimulation() = default;
 private:
-    void init( std::shared_ptr<IVolume> Volume, std::shared_ptr<IPotential> Potential, double Temperatur, size_t NumEntitys );
+    void init();
     void generateInitialKomposition( SimulationState& State, RandomNumbers& random );
+    auto isAccurateEnough( Math::StatisticResult<double> EnergyStats, Math::Toleranz<double> MaxError ) -> bool;
+    void Clear();
 private:
-    Math::Toleranz<double> m_Toleranz;
+    SimulationState m_State;
+    std::shared_ptr<IPotential> m_Potential;
 
     std::array<RandomNumbers, NUM_THREADS> RandomGenerators;
     std::array<SimulationState, NUM_THREADS> States;
     std::array<std::vector<double>, NUM_THREADS> StateCollectedSampels{};
 
     std::seed_seq seed_generator;
-
-    size_t m_MaxSweeps;
 };
 }

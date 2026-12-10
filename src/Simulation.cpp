@@ -1,18 +1,30 @@
 #include "Simulation.h"
+#include "Equilibration.h"
+#include "MeasurmentCollector.h"
+
 #include <cstddef>
 #include <memory>
+#include <random>
+#include <utility>
+#include <vector>
+#include <format>
+#include <thread>
 
+namespace MonteCarlo {
+using namespace Math;
 
-namespace MonteCarlo 
-{
+MonteCarloSimulation::MonteCarloSimulation(std::shared_ptr<IVolume> Volume,
+                                           std::shared_ptr<IPotential> Potential,
+                                           double Temperatur, size_t NumEntitys, size_t seed)
+    : m_State({.m_Volume = Volume,
+               .m_Temperatur = Temperatur,
+               .BoltzmanFaktor = 1 / (kb * Temperatur),
+               .m_EntityPositions = std::vector<Math::Vec3D>(NumEntitys),
+               .NumEntitys = NumEntitys}),
+      m_Potential(std::move(Potential)),
+      seed_generator({seed}){}
 
-MonteCarloSimulation::MonteCarloSimulation( std::shared_ptr<IVolume> Volume, std::shared_ptr<IPotential> Potential, double Temperatur, size_t NumEntitys, size_t seed, Math::Toleranz<double> Toleranz, size_t MaxSweeps )
- :  m_Toleranz(Toleranz), seed_generator({seed}), m_MaxSweeps(MaxSweeps)
-{
-    init(Volume,  Potential, Temperatur, NumEntitys);
-}
-
-void MonteCarloSimulation::init( std::shared_ptr<IVolume> Volume, std::shared_ptr<IPotential> Potential, double Temperatur, size_t NumEntitys )
+void MonteCarloSimulation::init()
 {
     std::array<uint32_t, NUM_THREADS> seeds_for_threads;
     seed_generator.generate(seeds_for_threads.begin(), seeds_for_threads.end());
@@ -23,10 +35,11 @@ void MonteCarloSimulation::init( std::shared_ptr<IVolume> Volume, std::shared_pt
             {
                 .generator=std::mt19937(seeds_for_threads[i]), 
                 .ProbabilityDistribution=std::uniform_real_distribution<>(0.0, 1.0),
-                .EntityDistribution=std::uniform_int_distribution<>(0, static_cast<int>(NumEntitys)-1),
+                .EntityDistribution=std::uniform_int_distribution<>(0, static_cast<int>(m_State.NumEntitys)-1),
             };
 
-        States[i] = SimulationState { .m_Volume=Volume->clone(), .m_Temperatur=Temperatur, .BoltzmanFaktor=1/(Temperatur*kb), .m_EntityPositions=std::vector<Vec3D>(NumEntitys) };
+        States[i] = m_State;
+        States[i].m_Volume = m_State.m_Volume->clone();
         generateInitialKomposition(States[i], RandomGenerators[i]);
 
         StateCollectedSampels[i].reserve( EXPECTED_CHUNKS_TO_COLLECT * Chunk);
@@ -39,4 +52,61 @@ void MonteCarloSimulation::generateInitialKomposition( SimulationState& State, R
         Entity = State.m_Volume->getRandomPointInVolume(random.generator);
 }
 
+auto MonteCarloSimulation::isAccurateEnough( StatisticResult<double> EnergyStats, Toleranz<double> MaxError ) -> bool
+{
+    double desired_Uncertainty = MaxError.Absolute_Toleranz + (MaxError.Relativ_Toleranz * std::abs(EnergyStats.Mean_Value));
+
+    return EnergyStats.Uncertainty < desired_Uncertainty;
 }
+
+void MonteCarloSimulation::Clear()
+{
+    //Clearing of all Containers
+}
+
+[[nodiscard]]
+auto MonteCarloSimulation::Simulate( size_t MaxSweeps, Math::Toleranz<double> Toleranz ) -> Result<Math::StatisticResult<double>>
+{
+    init();
+
+    //EquilibriumPhase
+    std::array<std::vector<double>, NUM_THREADS> EquilibriumResults;
+    for( size_t k = 0; k < Num_EquilibriumRetrys; ++k )
+    {
+        {
+            std::array<std::jthread, NUM_THREADS> Threads;
+            for( size_t i = 0; i < NUM_THREADS; ++i )
+                Threads[i] = std::jthread([&] () { EquilibriumResults[i] = Equilibriung(States[i], m_Potential, RandomGenerators[i], Toleranz, (k+1) * Chunk); });
+        }
+
+        if( Math::areMarkovChainsKonverged(EquilibriumResults) ) break;
+        if( k+1 == Num_EquilibriumRetrys )
+            return Error::make_error(ErrorCodes::NOT_KONVERGED, std::format("Max Number of Equilibrium Retrys({}) Exceeded.", Num_EquilibriumRetrys));
+    }
+
+    //Collection Phase
+    size_t SweepCounter = 0;
+    Math::StatisticResult<double> MeanEnergy;
+    do {
+        {
+            std::array<std::jthread, NUM_THREADS> Threads;
+            for( size_t i = 0; i < NUM_THREADS; ++i )
+                Threads[i] = std::jthread([&](){ CollectSampels(StateCollectedSampels[i], States[i],  m_Potential, Chunk, RandomGenerators[i]);});
+        }
+
+        MeanEnergy = CombineSampels<double>(StateCollectedSampels);
+
+        SweepCounter += NUM_THREADS * Chunk;
+
+        if( SweepCounter > MaxSweeps )
+            return Error::make_error(ErrorCodes::MAX_SWEEPS_EXCEEDED, std::format(
+                "Desired Uncertainty Could not be reached in Maximum Allowed Sweeps({}).\n"
+                "Reached Values Mean: {}, Uncertainty: {}\n", MaxSweeps, MeanEnergy.Mean_Value, MeanEnergy.Uncertainty));
+
+    }while ( !isAccurateEnough(MeanEnergy, Toleranz) );
+
+    Clear();
+
+    return MeanEnergy;
+}
+} 
