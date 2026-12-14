@@ -28,7 +28,7 @@ auto AttemptMove( SimulationState& State, double KompositionEnergy, std::shared_
 
     auto NumEntitys = static_cast<double>(State.m_EntityPositions.size());
 
-    State.m_EntityPositions[randomEntity] = State.m_Volume->getRandomPointInVolume(random.generator);
+    State.m_EntityPositions[randomEntity] = State.m_Volume.getRandomPointInVolume(random.generator);
     double EntityEnergynew = Potential->getEntityPotentialEnergy(State, randomEntity);
 
     double EnergyDelta = EntityEnergynew - EntityEnergyPrev;

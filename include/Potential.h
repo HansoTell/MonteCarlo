@@ -14,6 +14,8 @@ public:
     virtual ~IPotential() = default;
     [[nodiscard]] virtual auto getPotentialEnergy( const SimulationState& ) const -> double = 0;
     [[nodiscard]] virtual auto getEntityPotentialEnergy( const SimulationState&, size_t index ) const -> double = 0;
+    [[nodiscard]] virtual auto getCutOffRadius() const -> double = 0;
+
 };
 
 class LennardJonesPotential : public IPotential
@@ -53,6 +55,7 @@ public:
 
         return ResulitingEnergy;
     }
+    [[nodiscard]] auto getCutOffRadius() const -> double override { return 2.5 * m_sigma; }
 public:
     LennardJonesPotential( double epsilon, double sigma ) : m_epsilon(epsilon), m_sigma(sigma) {}
 private:

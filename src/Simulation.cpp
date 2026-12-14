@@ -1,6 +1,7 @@
 #include "Simulation.h"
 #include "Equilibration.h"
 #include "MeasurmentCollector.h"
+#include "Volume.h"
 
 #include <cstddef>
 #include <memory>
@@ -13,10 +14,10 @@
 namespace MonteCarlo {
 using namespace Math;
 
-MonteCarloSimulation::MonteCarloSimulation(std::shared_ptr<IVolume> Volume,
+MonteCarloSimulation::MonteCarloSimulation(BoxVolume Volume,
                                            std::shared_ptr<IPotential> Potential,
                                            double Temperatur, size_t NumEntitys, size_t seed)
-    : m_State({.m_Volume = Volume,
+    : m_State({.m_Volume = std::move(Volume),
                .m_Temperatur = Temperatur,
                .BoltzmanFaktor = 1 / (kb * Temperatur),
                .m_EntityPositions = std::vector<Math::Vec3D>(NumEntitys),
@@ -39,7 +40,7 @@ void MonteCarloSimulation::init()
             };
 
         States[i] = m_State;
-        States[i].m_Volume = m_State.m_Volume->clone();
+        States[i].m_Volume = m_State.m_Volume;
         generateInitialKomposition(States[i], RandomGenerators[i]);
 
         StateCollectedSampels[i].reserve( EXPECTED_CHUNKS_TO_COLLECT * Chunk);
@@ -49,7 +50,7 @@ void MonteCarloSimulation::init()
 void MonteCarloSimulation::generateInitialKomposition( SimulationState& State, RandomNumbers& random )
 {
     for( auto& Entity : State.m_EntityPositions )
-        Entity = State.m_Volume->getRandomPointInVolume(random.generator);
+        Entity = State.m_Volume.getRandomPointInVolume(random.generator);
 }
 
 auto MonteCarloSimulation::isAccurateEnough( StatisticResult<double> EnergyStats, Toleranz<double> MaxError ) -> bool

@@ -1,9 +1,10 @@
 #pragma once
 
-#include "SimulationState.h"
 #include "Potential.h"
+#include "SimulationState.h"
 #include "Random.h"
 #include "Statistics.h"
+#include <memory>
 
 
 namespace MonteCarlo

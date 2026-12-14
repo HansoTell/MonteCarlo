@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Potential.h"
 #include "Volume.h"
 
 #include <cstddef>
@@ -26,6 +27,12 @@
 //
 //Die Frage trennen wie die Bewiden Methoden haben wir eine OPber methode
 //packen wir die unter dinge in eigene Klassen oder sowas iwiwe Change Monitoring oder sowas oder alssen wir beides offen???
+//
+//
+//
+//Design wirklich eine Absolute Katastrophe:
+//Jetzt müsste die Energy calculation in potential aber die ist spezifisch zu der PBC. Was normale Potential verhondert --> Einfachste Verison ist wirklich i,j potential energy und das alleine zu berechnen wie davor auch
+//Aber allgmein ist es echt kacke null scalable. Ich mein ich werde es ja sehen wenn ich ising o.Ä bauen will....
 namespace MonteCarlo 
 {
 class PeriodicBorderConditions
@@ -33,20 +40,22 @@ class PeriodicBorderConditions
 private:
     static constexpr double InitialSuggestionVolumeRadius = 1.0;
 public:
-    auto ProposeDisplacement( std::span<const Vec3D> EntityPositions, size_t EntityIdx, std::mt19937& generator ) const -> Vec3D;
+    auto ProposeDisplacement( std::span<const Vec3D> EntityPositions, size_t EntityIdx, std::mt19937& generator ) -> Vec3D;
+    auto CalculateEnergyDifference( std::span<const Vec3D> EntityPositions, size_t EntityIdx, std::mt19937& generator ) -> double;
 public:
-    PeriodicBorderConditions( std::shared_ptr<IVolume> Volume );
+    PeriodicBorderConditions( BoxVolume Volume );
     PeriodicBorderConditions(const PeriodicBorderConditions& );
     PeriodicBorderConditions( PeriodicBorderConditions&& ) noexcept = default;
     ~PeriodicBorderConditions() = default;
 private:
-    std::shared_ptr<IVolume> m_SystemVolume;
+    BoxVolume m_SystemVolume;
+    std::shared_ptr<IPotential> m_Potential;
 
 
 
 
     //Volume in dem Das Vorgeschlagen wird -> brauchen initial radius
-    std::unique_ptr<IVolume> m_MovementSuggestionVolume;
+    BoxVolume m_MovementSuggestionVolume;
     //Daran anpassen ob größer ider kleiner machen
     double m_AcceptanceProbability;
 };
