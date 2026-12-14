@@ -1,9 +1,11 @@
 #pragma once
 
 #include "SimulationState.h"
+#include "Volume.h"
 
 #include <cmath>
 #include <cstddef>
+#include <span>
 
 
 namespace MonteCarlo 
@@ -13,9 +15,10 @@ class IPotential
 public:
     virtual ~IPotential() = default;
     [[nodiscard]] virtual auto getPotentialEnergy( const SimulationState& ) const -> double = 0;
+    [[nodiscard]] virtual auto getPotentialEnergy( std::span<const Vec3D> EntityPositions, size_t i, size_t j ) const -> double = 0;
+    [[nodiscard]] virtual auto getPotentialEnergy( double distance ) const -> double = 0;
     [[nodiscard]] virtual auto getEntityPotentialEnergy( const SimulationState&, size_t index ) const -> double = 0;
     [[nodiscard]] virtual auto getCutOffRadius() const -> double = 0;
-
 };
 
 class LennardJonesPotential : public IPotential
@@ -39,6 +42,16 @@ public:
 
         return ResultingEnergy;
     }
+
+    [[nodiscard]] auto getPotentialEnergy( std::span<const Vec3D> EntityPositions, size_t i, size_t j ) const -> double override 
+    {
+        auto distance = EntityPositions[i] - EntityPositions[j];
+
+        return EnergyFunction(distance.EukNorm());
+
+    }
+
+    [[nodiscard]] auto getPotentialEnergy( double distance ) const -> double override { return EnergyFunction(distance); }
 
     [[nodiscard]] auto getEntityPotentialEnergy( const SimulationState& State, size_t index ) const -> double override
     {

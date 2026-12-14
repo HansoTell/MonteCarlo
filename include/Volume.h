@@ -13,7 +13,8 @@ namespace MonteCarlo
 class BoxVolume 
 {
 public:
-    [[nodiscard]] auto getVolume() const -> double 
+    [[nodiscard]] 
+    auto getVolume() const -> double 
     { 
         double erg = 8.0; 
         for( size_t i = 0; i < m_HalfExtent.size(); ++i) 
@@ -21,7 +22,18 @@ public:
 
         return erg;
     }
-    [[nodiscard]] auto getRandomPointInVolume( std::mt19937& generator) -> Vec3D 
+
+    [[nodiscard]] 
+    auto getHalfExtent() const -> Vec3D { return m_HalfExtent; }
+    void setHalfExtent( Vec3D HalfExtent ) 
+    {
+        m_HalfExtent = std::move(HalfExtent);
+
+        for( size_t i = 0; i < Dim; ++i )
+            m_RndmDistros[i] = std::uniform_real_distribution<>(-m_HalfExtent[i], m_HalfExtent[i]); 
+    }
+    [[nodiscard]] 
+    auto getRandomPointInVolume( std::mt19937& generator) -> Vec3D 
     {
         Vec3D erg;
 
@@ -30,7 +42,8 @@ public:
 
         return erg;
     }
-    [[nodiscard]] auto isPointInVolume( const Vec3D& Point ) -> bool 
+    [[nodiscard]] 
+    auto isPointInVolume( const Vec3D& Point ) -> bool 
     {
         for( size_t i = 0; i < Point.size(); ++i )
             if( Point[i] > m_HalfExtent[i] || Point[i] < -m_HalfExtent[i] )
@@ -38,7 +51,7 @@ public:
 
         return true;
     }
-    [[nodiscard]] void ClipPointToVolume( Vec3D& Point )
+    void ClipPointToVolume( Vec3D& Point )
     {
         for( size_t i = 0; i < Point.size(); ++i )
         {
