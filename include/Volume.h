@@ -19,6 +19,7 @@ public:
     [[nodiscard]] virtual auto getVolume() const -> double = 0;
     [[nodiscard]] virtual auto clone() const -> std::shared_ptr<IVolume> = 0;
     [[nodiscard]] virtual auto getRandomPointInVolume(std::mt19937& generator) -> Vec3D = 0;
+    [[nodiscard]] virtual auto isPointInVolume( const Vec3D& Point ) -> bool = 0;
 };
 
 class BoxVolume : public IVolume
@@ -40,6 +41,14 @@ public:
             erg[koord] = m_RndmDistros[koord](generator);
 
         return erg;
+    }
+    [[nodiscard]] auto isPointInVolume( const Vec3D& Point ) -> bool override 
+    {
+        for( size_t i = 0; i < Point.size(); ++i )
+            if( Point[i] > m_HalfExtent[i] || Point[i] < -m_HalfExtent[i] )
+                return false;
+
+        return true;
     }
 
     [[nodiscard]] auto clone() const -> std::shared_ptr<IVolume> override { return std::make_shared<BoxVolume>(m_HalfExtent); }
