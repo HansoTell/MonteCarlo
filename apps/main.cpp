@@ -37,11 +37,11 @@ int main( int argc, char* argv[] )
 
     double Temperatur = 0.0;
     BoxVolume volume = BoxVolume(Vec3D{ 0.0, 0.0, 0.0}); 
-    std::shared_ptr<IPotential> Potential = std::make_shared<LennardJonesPotential>(0.0, 0.0);
+    std::unique_ptr<IPotential> Potential = std::make_unique<LennardJonesPotential>(0.0, 0.0);
     Toleranz<double> Errors { .Absolute_Toleranz=1e-3, .Relativ_Toleranz=1e-3 };
 
 
-    MonteCarloSimulation Simulation(volume, Potential, Temperatur, NumEntitys, seed);
+    MonteCarloSimulation Simulation(volume, std::move(Potential), Temperatur, NumEntitys, seed);
 
     auto erg = Simulation.Simulate( 200000, Errors );
 

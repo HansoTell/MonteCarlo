@@ -3,13 +3,22 @@
 #include "Volume.h"
 #include <cmath>
 #include <cstddef>
+#include <memory>
 
 
 namespace MonteCarlo 
 {
-PeriodicBorderConditions::PeriodicBorderConditions( BoxVolume Volume ) : m_SystemVolume(std::move(Volume)), m_MovementSuggestionVolume(Vec3D{ InitialSuggestionVolumeRadius, InitialSuggestionVolumeRadius, InitialSuggestionVolumeRadius }){}
+PeriodicBorderConditions::PeriodicBorderConditions( BoxVolume Volume, std::unique_ptr<IPotential> Potential ) 
+    : m_SystemVolume(std::move(Volume)), 
+    m_Potential(std::move(Potential)),
+    m_MovementSuggestionVolume(Vec3D{ InitialSuggestionVolumeRadius, InitialSuggestionVolumeRadius, InitialSuggestionVolumeRadius }){}
 
-PeriodicBorderConditions::PeriodicBorderConditions(const PeriodicBorderConditions& other ) : m_SystemVolume(other.m_SystemVolume), m_MovementSuggestionVolume(other.m_MovementSuggestionVolume) {}
+PeriodicBorderConditions::PeriodicBorderConditions(const PeriodicBorderConditions& other ) 
+    : m_SystemVolume(other.m_SystemVolume), 
+    m_Potential(other.m_Potential->clone()),
+    m_MovementSuggestionVolume(other.m_MovementSuggestionVolume),
+    m_AcceptedMoves(other.m_AcceptedMoves),
+    m_OverallMoves(other.m_OverallMoves){}
 
 auto PeriodicBorderConditions::Sweep( SimulationState& State, double KompositionEnergy, RandomNumbers& random) -> double 
 {
@@ -28,16 +37,16 @@ auto PeriodicBorderConditions::AttemptMove( SimulationState& State, double Kompo
     auto OldPosition = EntityPositions[randomEntity];
     auto NewPosition = ProposeDisplacement(EntityPositions, randomEntity, random.generator);
 
-    double OldEnergy = CalculateEnergy(EntityPositions, randomEntity, random.generator);
+    double OldEnergy = CalculateEntityEnergy(EntityPositions, randomEntity);
     EntityPositions[randomEntity] = NewPosition;
-    double NewEnergy = CalculateEnergy(EntityPositions, randomEntity, random.generator);
+    double NewEnergy = CalculateEntityEnergy(EntityPositions, randomEntity);
 
     double DeltaEnergy = NewEnergy - OldEnergy;
     
     if( isChangeAccepted(State, DeltaEnergy, random) )
     {
         ++m_AcceptedMoves;
-        KompositionEnergy += (DeltaEnergy/static_cast<double>(EntityPositions.size()));
+        KompositionEnergy += (DeltaEnergy/static_cast<double>(State.NumEntitys));
     }
     else 
         EntityPositions[randomEntity] = OldPosition;
@@ -58,7 +67,7 @@ auto PeriodicBorderConditions::ProposeDisplacement( std::span<const Vec3D> Entit
     return NewPosition;
 }
 
-auto PeriodicBorderConditions::CalculateEnergy( std::span<const Vec3D> EntityPositions, size_t EntityIdx, std::mt19937& generator ) -> double
+auto PeriodicBorderConditions::CalculateEntityEnergy( std::span<const Vec3D> EntityPositions, size_t EntityIdx ) const -> double
 {
     double CutoffRadius = m_Potential->getCutOffRadius();
     const Vec3D& ChangedEntityPosition = EntityPositions[EntityIdx];
@@ -112,5 +121,14 @@ auto PeriodicBorderConditions::RecalculateSuggestionVolume() -> Vec3D
     Vec3D NewHeight = m_MovementSuggestionVolume.getHalfExtent() * std::exp(Gamma * (AcceptancePropability - TargetAcceptancePropability)); 
 
     return NewHeight;
+}
+
+auto PeriodicBorderConditions::TotalEnergy( const SimulationState& State ) const -> double 
+{
+    double TotalEnergy = 0.0;
+    for( size_t i = 0; i < State.NumEntitys; ++i )
+        TotalEnergy += CalculateEntityEnergy(State.m_EntityPositions, i);
+
+    return TotalEnergy/static_cast<double>(State.NumEntitys);
 }
 }

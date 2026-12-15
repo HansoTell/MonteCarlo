@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <memory>
 #include <span>
 
 
@@ -19,6 +20,7 @@ public:
     [[nodiscard]] virtual auto getPotentialEnergy( double distance ) const -> double = 0;
     [[nodiscard]] virtual auto getEntityPotentialEnergy( const SimulationState&, size_t index ) const -> double = 0;
     [[nodiscard]] virtual auto getCutOffRadius() const -> double = 0;
+    [[nodiscard]] virtual auto clone() const -> std::unique_ptr<IPotential> = 0;
 };
 
 class LennardJonesPotential : public IPotential
@@ -69,6 +71,7 @@ public:
         return ResulitingEnergy;
     }
     [[nodiscard]] auto getCutOffRadius() const -> double override { return 2.5 * m_sigma; }
+    [[nodiscard]] auto clone() const -> std::unique_ptr<IPotential> override{ return std::make_unique<LennardJonesPotential>(m_epsilon, m_sigma); } 
 public:
     LennardJonesPotential( double epsilon, double sigma ) : m_epsilon(epsilon), m_sigma(sigma) {}
 private:

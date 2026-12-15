@@ -21,23 +21,25 @@ private:
 public:
     auto AttemptMove( SimulationState& State, double KompositionEnergy, RandomNumbers& random ) -> double override;
     auto Sweep( SimulationState& State, double KompositionEnergy, RandomNumbers& random) -> double override;
+    [[nodiscard]] 
+    auto TotalEnergy( const SimulationState& State ) const -> double override;
 public:
-    PeriodicBorderConditions( BoxVolume Volume );
+    PeriodicBorderConditions( BoxVolume Volume, std::unique_ptr<IPotential> Potential );
     PeriodicBorderConditions(const PeriodicBorderConditions& );
     PeriodicBorderConditions( PeriodicBorderConditions&& ) noexcept = default;
     ~PeriodicBorderConditions() override = default;
 private:
     auto ProposeDisplacement( std::span<const Vec3D> EntityPositions, size_t EntityIdx, std::mt19937& generator ) -> Vec3D;
-    auto CalculateEnergy( std::span<const Vec3D> EntityPositions, size_t EntityIdx, std::mt19937& generator ) -> double;
+    auto CalculateEntityEnergy( std::span<const Vec3D> EntityPositions, size_t EntityIdx ) const -> double;
     auto AcceptanceProbability( const SimulationState& State, double EnergyDiffrence ) -> double;
     auto isChangeAccepted( const SimulationState& State, double EnergyDiffrence,  RandomNumbers& random ) -> bool ;
     auto RecalculateSuggestionVolume() -> Vec3D;
 private:
     BoxVolume m_SystemVolume;
-    std::shared_ptr<IPotential> m_Potential;
+    std::unique_ptr<IPotential> m_Potential;
 
     BoxVolume m_MovementSuggestionVolume;
-    size_t m_AcceptedMoves;
-    size_t m_OverallMoves;
+    size_t m_AcceptedMoves{0};
+    size_t m_OverallMoves{0};
 };
 }

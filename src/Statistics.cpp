@@ -146,7 +146,7 @@ auto areMarkovChainsKonverged( std::span<const std::vector<double>> MarkovChains
     {
         size_t half = chain.size()/2;
         HalfChains.emplace_back(chain.begin(), chain.begin() + half);
-        HalfChains.emplace_back(chain.end(), chain.end() - half);
+        HalfChains.emplace_back(chain.end() - half, chain.end());
     }
     double R = GelmanRubingStatistic(HalfChains);
 

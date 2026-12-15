@@ -39,4 +39,8 @@ auto StandartSamplerFunctinoal::AttemptMove( SimulationState& State, double Komp
 
     return KompositionEnergy;
 }
+auto StandartSamplerFunctinoal::TotalEnergy( const SimulationState& State ) const -> double  
+{
+    return m_Potential->getPotentialEnergy(State)/static_cast<double>(State.m_EntityPositions.size());
+} 
 }

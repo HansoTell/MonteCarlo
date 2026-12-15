@@ -52,5 +52,5 @@ private:
     const Math::Toleranz<double> m_Errors;
 };
 
-auto Equilibriung( SimulationState& StartingSimulationState, std::shared_ptr<IPotential> Potential, RandomNumbers& random, const Math::Toleranz<double>& Errors, uint64_t ChunkSize, std::shared_ptr<MonteCarloSampler> Sampler ) -> std::vector<double>; 
+auto Equilibriung( SimulationState& StartingSimulationState, RandomNumbers& random, const Math::Toleranz<double>& Errors, uint64_t ChunkSize, std::shared_ptr<MonteCarloSampler> Sampler ) -> std::vector<double>; 
 }

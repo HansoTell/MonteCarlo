@@ -1,13 +1,15 @@
 #include "MeasurmentCollector.h"
 
 #include "MonteCarloSampler.h"
+#include <cstddef>
 
 namespace MonteCarlo 
 {
-void CollectSampels( std::vector<double>& outSampels, SimulationState& State, std::shared_ptr<IPotential> Potential, size_t NumSampels, RandomNumbers& random, std::shared_ptr<MonteCarloSampler> Sampler )
+void CollectSampels( std::vector<double>& outSampels, SimulationState& State, size_t NumSampels, RandomNumbers& random, std::shared_ptr<MonteCarloSampler> Sampler )
 {
-    double PrevEnergy = Potential->getPotentialEnergy(State)/static_cast<double>(State.m_EntityPositions.size());
-    while( outSampels.size() < NumSampels )
+    double PrevEnergy = Sampler->TotalEnergy(State);
+    size_t SampelsToCollect = outSampels.size() + NumSampels;
+    while( outSampels.size() < SampelsToCollect )
     {
         auto NewEnergy = Sampler->Sweep(State, PrevEnergy, random);
 

@@ -40,11 +40,10 @@ public:
     auto Simulate( size_t MaxSweeps, Math::Toleranz<double> Toleranz ) -> Result<Math::StatisticResult<double>>;
 
     void setTemperatur( double NewTemperatur ){ m_State.m_Temperatur = NewTemperatur; }
-    void setPotential( std::shared_ptr<IPotential> Potential ) { m_Potential = Potential; }
     void setVolume ( BoxVolume Volume ) { m_State.m_Volume = std::move(Volume); }
     void setNumEntitys( size_t NumEntitys ) { m_State.NumEntitys = NumEntitys; }
 public:
-    MonteCarloSimulation( BoxVolume Volume, std::shared_ptr<IPotential> Potential, double Temperatur, size_t NumEntitys, size_t seed );
+    MonteCarloSimulation( BoxVolume Volume, std::unique_ptr<IPotential> Potential, double Temperatur, size_t NumEntitys, size_t seed );
     MonteCarloSimulation( const MonteCarloSimulation& ) = delete;
     MonteCarloSimulation(MonteCarloSimulation&&) = delete;
     ~MonteCarloSimulation() = default;
@@ -55,12 +54,11 @@ private:
     void Clear();
 private:
     SimulationState m_State;
-    std::shared_ptr<IPotential> m_Potential;
-    std::shared_ptr<MonteCarloSampler> m_Sampler;
 
     std::array<RandomNumbers, NUM_THREADS> RandomGenerators;
     std::array<SimulationState, NUM_THREADS> States;
     std::array<std::vector<double>, NUM_THREADS> StateCollectedSampels{};
+    std::array<std::shared_ptr<MonteCarloSampler>, NUM_THREADS> m_Sampler;
 
     std::seed_seq seed_generator;
 };

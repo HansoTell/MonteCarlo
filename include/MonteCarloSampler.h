@@ -23,21 +23,24 @@ public:
 
         return EnergyNew;
     }
+    [[nodiscard]] virtual auto TotalEnergy( const SimulationState& State ) const -> double = 0; 
 };
 
 class StandartSamplerFunctinoal : public MonteCarloSampler
 {
 public:
     auto AttemptMove( SimulationState& State, double KompositionEnergy, RandomNumbers& random ) -> double override;
+    [[nodiscard]] 
+    auto TotalEnergy( const SimulationState& State ) const -> double override;  
 public:
-    StandartSamplerFunctinoal( std::shared_ptr<IPotential> Potential) : m_Potential(std::move(Potential)) {}
-    StandartSamplerFunctinoal(const StandartSamplerFunctinoal&) = default;
+    StandartSamplerFunctinoal( std::unique_ptr<IPotential> Potential) : m_Potential(std::move(Potential)) {}
+    StandartSamplerFunctinoal(const StandartSamplerFunctinoal&) = delete;
     StandartSamplerFunctinoal(StandartSamplerFunctinoal&&) noexcept = default;
     ~StandartSamplerFunctinoal() override = default;
 private:
     auto AcceptanceProbability( const SimulationState& State, double EnergyDiffrence ) -> double;
     auto isChangeAccepted( const SimulationState& State, double EnergyDiffrence,  RandomNumbers& random ) -> bool ;
 private:
-    std::shared_ptr<IPotential> m_Potential;
+    std::unique_ptr<IPotential> m_Potential;
 };
 }

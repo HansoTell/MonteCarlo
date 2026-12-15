@@ -9,5 +9,5 @@
 
 namespace MonteCarlo 
 {
-void CollectSampels( std::vector<double>& outSampels, SimulationState& State, std::shared_ptr<IPotential> Potential, size_t NumSampels, RandomNumbers& random, std::shared_ptr<MonteCarloSampler> Sampler );
+void CollectSampels( std::vector<double>& outSampels, SimulationState& State, size_t NumSampels, RandomNumbers& random, std::shared_ptr<MonteCarloSampler> Sampler );
 }
