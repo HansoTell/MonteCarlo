@@ -1,15 +1,14 @@
 #include "MonteCarloSampler.h"
 
-
-
 namespace MonteCarlo
 {
-auto AcceptanceProbability( const SimulationState& State, const double EnergyDiffrence ) -> double
+auto StandartSamplerFunctinoal::AcceptanceProbability( const SimulationState& State, const double EnergyDiffrence ) -> double
 {
     double BoltzmanPropability = std::exp(-1 * State.BoltzmanFaktor * EnergyDiffrence);
     return std::min(1.0, BoltzmanPropability); 
 }
-auto isChangeAccepted( const SimulationState& State, double EnergyDiffrence,  RandomNumbers& random ) -> bool 
+
+auto StandartSamplerFunctinoal::isChangeAccepted( const SimulationState& State, double EnergyDiffrence,  RandomNumbers& random ) -> bool 
 { 
     double prob = AcceptanceProbability(State, EnergyDiffrence);
 
@@ -20,16 +19,16 @@ auto isChangeAccepted( const SimulationState& State, double EnergyDiffrence,  Ra
 
     return rndm_Number <= prob;
 }
-auto AttemptMove( SimulationState& State, double KompositionEnergy, std::shared_ptr<IPotential> Potential, RandomNumbers& random ) -> double
+auto StandartSamplerFunctinoal::AttemptMove( SimulationState& State, double KompositionEnergy, RandomNumbers& random ) -> double
 {
     auto randomEntity = static_cast<size_t>(random.EntityDistribution(random.generator));
     Vec3D PositionPrev = State.m_EntityPositions[randomEntity];
-    double EntityEnergyPrev = Potential->getEntityPotentialEnergy(State, randomEntity);
+    double EntityEnergyPrev = m_Potential->getEntityPotentialEnergy(State, randomEntity);
 
     auto NumEntitys = static_cast<double>(State.m_EntityPositions.size());
 
     State.m_EntityPositions[randomEntity] = State.m_Volume.getRandomPointInVolume(random.generator);
-    double EntityEnergynew = Potential->getEntityPotentialEnergy(State, randomEntity);
+    double EntityEnergynew = m_Potential->getEntityPotentialEnergy(State, randomEntity);
 
     double EnergyDelta = EntityEnergynew - EntityEnergyPrev;
 
@@ -39,14 +38,5 @@ auto AttemptMove( SimulationState& State, double KompositionEnergy, std::shared_
         State.m_EntityPositions[randomEntity] = PositionPrev;
 
     return KompositionEnergy;
-}
-
-auto Sweep( SimulationState& State, double KompositionEnergy, std::shared_ptr<IPotential> Potential, RandomNumbers& random) -> double
-{
-    double EnergyNew = KompositionEnergy;
-    for( size_t i = 0; i < State.m_EntityPositions.size(); ++i )
-        EnergyNew = AttemptMove(State, EnergyNew, Potential, random);
-
-    return EnergyNew;
 }
 }

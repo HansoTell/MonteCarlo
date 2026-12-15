@@ -2,11 +2,12 @@
 
 #include "MonteCarloSampler.h"
 #include "MeasurmentCollector.h"
+#include <memory>
 
 
 namespace MonteCarlo 
 {
-auto Equilibriung( SimulationState& StartingSimulationState, std::shared_ptr<IPotential> Potential, RandomNumbers& random, const Math::Toleranz<double>& Errors, uint64_t ChunkSize ) -> std::vector<double> 
+auto Equilibriung( SimulationState& StartingSimulationState, std::shared_ptr<IPotential> Potential, RandomNumbers& random, const Math::Toleranz<double>& Errors, uint64_t ChunkSize, std::shared_ptr<MonteCarloSampler> Sampler ) -> std::vector<double> 
 {
     //Beides Heuristisch gewählt
     constexpr uint16_t CancelationLimit = 5;
@@ -19,7 +20,7 @@ auto Equilibriung( SimulationState& StartingSimulationState, std::shared_ptr<IPo
 
     while ( !Monitor.Converged() ) 
     {
-        auto NewEnergy = Sweep(StartingSimulationState, PrevEnergy, Potential, random);
+        auto NewEnergy = Sampler->Sweep(StartingSimulationState, PrevEnergy, random);
 
         Monitor.AddSample(NewEnergy);
         PrevEnergy = NewEnergy;
@@ -27,7 +28,7 @@ auto Equilibriung( SimulationState& StartingSimulationState, std::shared_ptr<IPo
 
     std::vector<double> CollectedEnergys;
     CollectedEnergys.reserve(NUM_CHUNKS_TO_COLELCT_FOR_MEAN * ChunkSize);
-    CollectSampels(CollectedEnergys, StartingSimulationState, Potential, NUM_CHUNKS_TO_COLELCT_FOR_MEAN * ChunkSize, random);
+    CollectSampels(CollectedEnergys, StartingSimulationState, Potential, NUM_CHUNKS_TO_COLELCT_FOR_MEAN * ChunkSize, random, Sampler);
 
     return CollectedEnergys;
 }

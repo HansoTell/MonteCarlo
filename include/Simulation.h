@@ -1,5 +1,6 @@
 #pragma once
 
+#include "MonteCarloSampler.h"
 #include "Random.h"
 #include "SimulationState.h"
 #include "Potential.h"
@@ -12,6 +13,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+
+
+//End Plan wird sein Es Maximal Adabtable zu machen: 
+//Es sollte eine Liste an zu berechnenden Größen geben
+//Es sollte einen Allgemeinen State geben wo alles drin ist womit man alles berechnen kann was man will...
+//Losgelöst von Potentialen o.Ä einfach eine Toolkiste für erstmal Metropolis Algorythmen aber mit methoden für andere und zukünftiger Anpassung
+//MonteCarloSampler erster schritt -> Später Equibrilierung Klasse + Collecter Klasse mit abbruchbedingung
+//Iwann Loslösen von Konstanten so sind sehr viele Magic Numbers...
+//Am besten SimulationState Interface das nur methoden zieht oder so. Müssen halt genau gucken was wo wie benötigt wird und wie wir alles perfekt machen
 
 namespace MonteCarlo 
 {
@@ -46,6 +56,7 @@ private:
 private:
     SimulationState m_State;
     std::shared_ptr<IPotential> m_Potential;
+    std::shared_ptr<MonteCarloSampler> m_Sampler;
 
     std::array<RandomNumbers, NUM_THREADS> RandomGenerators;
     std::array<SimulationState, NUM_THREADS> States;

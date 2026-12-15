@@ -1,4 +1,5 @@
 #include "PeriodicBorderConditions.h"
+#include "SimulationState.h"
 #include "Volume.h"
 #include <cmath>
 #include <cstddef>
@@ -10,8 +11,18 @@ PeriodicBorderConditions::PeriodicBorderConditions( BoxVolume Volume ) : m_Syste
 
 PeriodicBorderConditions::PeriodicBorderConditions(const PeriodicBorderConditions& other ) : m_SystemVolume(other.m_SystemVolume), m_MovementSuggestionVolume(other.m_MovementSuggestionVolume) {}
 
-auto PeriodicBorderConditions::AttemptMove( std::span<Vec3D> EntityPositions, double KompositionEnergy, RandomNumbers& random ) -> double 
+auto PeriodicBorderConditions::Sweep( SimulationState& State, double KompositionEnergy, RandomNumbers& random) -> double 
 {
+    double SweepEnergy = MonteCarloSampler::Sweep(State, KompositionEnergy, random );
+
+    RecalculateSuggestionVolume();
+
+    return SweepEnergy;
+}
+
+auto PeriodicBorderConditions::AttemptMove( SimulationState& State, double KompositionEnergy, RandomNumbers& random ) -> double 
+{
+    std::span<Vec3D> EntityPositions = State.m_EntityPositions;
     auto randomEntity = static_cast<size_t>(random.EntityDistribution(random.generator));
 
     auto OldPosition = EntityPositions[randomEntity];
@@ -22,7 +33,18 @@ auto PeriodicBorderConditions::AttemptMove( std::span<Vec3D> EntityPositions, do
     double NewEnergy = CalculateEnergy(EntityPositions, randomEntity, random.generator);
 
     double DeltaEnergy = NewEnergy - OldEnergy;
+    
+    if( isChangeAccepted(State, DeltaEnergy, random) )
+    {
+        ++m_AcceptedMoves;
+        KompositionEnergy += (DeltaEnergy/static_cast<double>(EntityPositions.size()));
+    }
+    else 
+        EntityPositions[randomEntity] = OldPosition;
 
+    ++m_OverallMoves;
+
+    return KompositionEnergy;
 }
 
 auto PeriodicBorderConditions::ProposeDisplacement( std::span<const Vec3D> EntityPositions, size_t EntityIdx, std::mt19937& generator ) -> Vec3D
@@ -40,6 +62,7 @@ auto PeriodicBorderConditions::CalculateEnergy( std::span<const Vec3D> EntityPos
 {
     double CutoffRadius = m_Potential->getCutOffRadius();
     const Vec3D& ChangedEntityPosition = EntityPositions[EntityIdx];
+    double CutoffEnergy = m_Potential->getPotentialEnergy(CutoffRadius);
     double Energy = 0.0;
     for( size_t j = 0; j < EntityPositions.size(); ++j )
     {
@@ -59,14 +82,35 @@ auto PeriodicBorderConditions::CalculateEnergy( std::span<const Vec3D> EntityPos
         if( MicDistance > CutoffRadius )
             continue;
 
-        Energy += m_Potential->getPotentialEnergy(MicDistance);
+        Energy += (m_Potential->getPotentialEnergy(MicDistance) - CutoffEnergy);
     }
 
     return Energy;
 }
 
-//Attempt Move
-    //isChange Ok
-    //Monitoring und anpassung vorschlagsgröße
+auto PeriodicBorderConditions::AcceptanceProbability( const SimulationState& State, double EnergyDiffrence ) -> double
+{
+    double BoltzmanPropability = std::exp(-1 * State.BoltzmanFaktor * EnergyDiffrence);
+    return std::min(1.0, BoltzmanPropability); 
+}
+auto PeriodicBorderConditions::isChangeAccepted( const SimulationState& State, double EnergyDiffrence,  RandomNumbers& random ) -> bool 
+{ 
+    double prob = AcceptanceProbability(State, EnergyDiffrence);
 
+    if( prob == 1.0 )
+        return true;
+
+    double rndm_Number = random.ProbabilityDistribution(random.generator);
+
+    return rndm_Number <= prob;
+}
+
+auto PeriodicBorderConditions::RecalculateSuggestionVolume() -> Vec3D 
+{
+    double AcceptancePropability = static_cast<double>(m_AcceptedMoves)/static_cast<double>(m_OverallMoves);
+
+    Vec3D NewHeight = m_MovementSuggestionVolume.getHalfExtent() * std::exp(Gamma * (AcceptancePropability - TargetAcceptancePropability)); 
+
+    return NewHeight;
+}
 }

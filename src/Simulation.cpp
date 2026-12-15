@@ -1,6 +1,7 @@
 #include "Simulation.h"
 #include "Equilibration.h"
 #include "MeasurmentCollector.h"
+#include "PeriodicBorderConditions.h"
 #include "Volume.h"
 
 #include <cstddef>
@@ -11,7 +12,8 @@
 #include <format>
 #include <thread>
 
-namespace MonteCarlo {
+namespace MonteCarlo 
+{
 using namespace Math;
 
 MonteCarloSimulation::MonteCarloSimulation(BoxVolume Volume,
@@ -23,6 +25,7 @@ MonteCarloSimulation::MonteCarloSimulation(BoxVolume Volume,
                .m_EntityPositions = std::vector<Math::Vec3D>(NumEntitys),
                .NumEntitys = NumEntitys}),
       m_Potential(std::move(Potential)),
+      m_Sampler(std::make_shared<PeriodicBorderConditions>(m_State.m_Volume)),
       seed_generator({seed}){}
 
 void MonteCarloSimulation::init()
@@ -77,7 +80,7 @@ auto MonteCarloSimulation::Simulate( size_t MaxSweeps, Math::Toleranz<double> To
         {
             std::array<std::jthread, NUM_THREADS> Threads;
             for( size_t i = 0; i < NUM_THREADS; ++i )
-                Threads[i] = std::jthread([&] () { EquilibriumResults[i] = Equilibriung(States[i], m_Potential, RandomGenerators[i], Toleranz, (k+1) * Chunk); });
+                Threads[i] = std::jthread([&] () { EquilibriumResults[i] = Equilibriung(States[i], m_Potential, RandomGenerators[i], Toleranz, (k+1) * Chunk, m_Sampler); });
         }
 
         if( Math::areMarkovChainsKonverged(EquilibriumResults) ) break;
@@ -92,7 +95,7 @@ auto MonteCarloSimulation::Simulate( size_t MaxSweeps, Math::Toleranz<double> To
         {
             std::array<std::jthread, NUM_THREADS> Threads;
             for( size_t i = 0; i < NUM_THREADS; ++i )
-                Threads[i] = std::jthread([&](){ CollectSampels(StateCollectedSampels[i], States[i],  m_Potential, Chunk, RandomGenerators[i]);});
+                Threads[i] = std::jthread([&](){ CollectSampels(StateCollectedSampels[i], States[i],  m_Potential, Chunk, RandomGenerators[i], m_Sampler);});
         }
 
         MeanEnergy = CombineSampels<double>(StateCollectedSampels);

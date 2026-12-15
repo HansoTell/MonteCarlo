@@ -3,10 +3,8 @@
 #include "SimulationState.h"
 #include "Random.h"
 #include "Potential.h"
-#include "Volume.h"
-
 #include <memory>
-#include <span>
+#include <utility>
 
 namespace MonteCarlo 
 {
@@ -16,20 +14,30 @@ class MonteCarloSampler
 public:
     virtual ~MonteCarloSampler() = default;
 
-    virtual auto AttemptMove( std::span<Vec3D> EntityPositions, double KompositionEnergy, RandomNumbers& random ) -> double = 0;
-    virtual auto Sweep(  std::span<Vec3D> EntityPositions, double KompositionEnergy, RandomNumbers& random) -> double
+    virtual auto AttemptMove( SimulationState& State, double KompositionEnergy, RandomNumbers& random ) -> double = 0;
+    virtual auto Sweep( SimulationState& State, double KompositionEnergy, RandomNumbers& random) -> double
     {
         double EnergyNew = KompositionEnergy;
-        for( size_t i = 0; i < EntityPositions.size(); ++i )
-            EnergyNew = AttemptMove(EntityPositions, EnergyNew, random);
+        for( size_t i = 0; i < State.m_EntityPositions.size(); ++i )
+            EnergyNew = AttemptMove(State, EnergyNew, random);
 
         return EnergyNew;
     }
 };
 
-auto AcceptanceProbability( const SimulationState& State, double EnergyDiffrence ) -> double;
-auto isChangeAccepted( const SimulationState& State, double EnergyDiffrence,  RandomNumbers& random ) -> bool ;
-auto AttemptMove( SimulationState& State, double KompositionEnergy, std::shared_ptr<IPotential> Potential, RandomNumbers& random ) -> double;
-auto Sweep( SimulationState& State, double KompositionEnergy, std::shared_ptr<IPotential> Potential, RandomNumbers& random) -> double;
-    
+class StandartSamplerFunctinoal : public MonteCarloSampler
+{
+public:
+    auto AttemptMove( SimulationState& State, double KompositionEnergy, RandomNumbers& random ) -> double override;
+public:
+    StandartSamplerFunctinoal( std::shared_ptr<IPotential> Potential) : m_Potential(std::move(Potential)) {}
+    StandartSamplerFunctinoal(const StandartSamplerFunctinoal&) = default;
+    StandartSamplerFunctinoal(StandartSamplerFunctinoal&&) noexcept = default;
+    ~StandartSamplerFunctinoal() override = default;
+private:
+    auto AcceptanceProbability( const SimulationState& State, double EnergyDiffrence ) -> double;
+    auto isChangeAccepted( const SimulationState& State, double EnergyDiffrence,  RandomNumbers& random ) -> bool ;
+private:
+    std::shared_ptr<IPotential> m_Potential;
+};
 }
