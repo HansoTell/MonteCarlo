@@ -36,7 +36,7 @@ int main( int argc, char* argv[] )
     }
 
     double Temperatur = 0.0;
-    std::shared_ptr<IVolume> volume = std::make_shared<BoxVolume>(Vec3D{ 0.0, 0.0, 0.0}); 
+    BoxVolume volume = BoxVolume(Vec3D{ 0.0, 0.0, 0.0}); 
     std::shared_ptr<IPotential> Potential = std::make_shared<LennardJonesPotential>(0.0, 0.0);
     Toleranz<double> Errors { .Absolute_Toleranz=1e-3, .Relativ_Toleranz=1e-3 };
 

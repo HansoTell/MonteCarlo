@@ -80,7 +80,7 @@ auto MonteCarloSimulation::Simulate( size_t MaxSweeps, Math::Toleranz<double> To
         {
             std::array<std::jthread, NUM_THREADS> Threads;
             for( size_t i = 0; i < NUM_THREADS; ++i )
-                Threads[i] = std::jthread([&] () { EquilibriumResults[i] = Equilibriung(States[i], m_Potential, RandomGenerators[i], Toleranz, (k+1) * Chunk, m_Sampler); });
+                Threads[i] = std::jthread([&, i] () { EquilibriumResults[i] = Equilibriung(States[i], m_Potential, RandomGenerators[i], Toleranz, (k+1) * Chunk, m_Sampler); });
         }
 
         if( Math::areMarkovChainsKonverged(EquilibriumResults) ) break;
@@ -95,7 +95,7 @@ auto MonteCarloSimulation::Simulate( size_t MaxSweeps, Math::Toleranz<double> To
         {
             std::array<std::jthread, NUM_THREADS> Threads;
             for( size_t i = 0; i < NUM_THREADS; ++i )
-                Threads[i] = std::jthread([&](){ CollectSampels(StateCollectedSampels[i], States[i],  m_Potential, Chunk, RandomGenerators[i], m_Sampler);});
+                Threads[i] = std::jthread([&, i](){ CollectSampels(StateCollectedSampels[i], States[i],  m_Potential, Chunk, RandomGenerators[i], m_Sampler);});
         }
 
         MeanEnergy = CombineSampels<double>(StateCollectedSampels);

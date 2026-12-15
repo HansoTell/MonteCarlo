@@ -6,6 +6,7 @@
 #include "Statistics.h"
 #include "MonteCarloSampler.h"
 
+#include <optional>
 #include <memory>
 
 
