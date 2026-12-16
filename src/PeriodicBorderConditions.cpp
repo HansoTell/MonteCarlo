@@ -1,6 +1,7 @@
 #include "PeriodicBorderConditions.h"
 #include "SimulationState.h"
 #include "Volume.h"
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <memory>
@@ -24,7 +25,8 @@ auto PeriodicBorderConditions::Sweep( SimulationState& State, double Komposition
 {
     double SweepEnergy = MonteCarloSampler::Sweep(State, KompositionEnergy, random );
 
-    RecalculateSuggestionVolume();
+    auto NewVolume = RecalculateSuggestionVolume();
+    m_MovementSuggestionVolume.setHalfExtent(NewVolume);
 
     return SweepEnergy;
 }
@@ -116,9 +118,15 @@ auto PeriodicBorderConditions::isChangeAccepted( const SimulationState& State, d
 
 auto PeriodicBorderConditions::RecalculateSuggestionVolume() -> Vec3D 
 {
+    assert(m_AcceptedMoves != 0);
+    assert(m_OverallMoves != 0);
+
     double AcceptancePropability = static_cast<double>(m_AcceptedMoves)/static_cast<double>(m_OverallMoves);
 
     Vec3D NewHeight = m_MovementSuggestionVolume.getHalfExtent() * std::exp(Gamma * (AcceptancePropability - TargetAcceptancePropability)); 
+
+    m_AcceptedMoves = 0;
+    m_OverallMoves = 0;
 
     return NewHeight;
 }

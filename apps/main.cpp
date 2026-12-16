@@ -23,7 +23,7 @@ using Result  = Error::Result<T, ErrorCodes>;
 int main( int argc, char* argv[] )
 {
     feenableexcept(FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW);
-    assert(argc >= 2);
+    assert(argc >= 3);
     assert(std::atoi(argv[1]) > 0);
 
     auto NumEntitys = static_cast<size_t>(std::atoi(argv[1]));

@@ -4,8 +4,10 @@ namespace MonteCarlo
 {
 auto StandartSamplerFunctinoal::AcceptanceProbability( const SimulationState& State, const double EnergyDiffrence ) -> double
 {
+    if( EnergyDiffrence <= 0 ) return 1.0;
+
     double BoltzmanPropability = std::exp(-1 * State.BoltzmanFaktor * EnergyDiffrence);
-    return std::min(1.0, BoltzmanPropability); 
+    return BoltzmanPropability; 
 }
 
 auto StandartSamplerFunctinoal::isChangeAccepted( const SimulationState& State, double EnergyDiffrence,  RandomNumbers& random ) -> bool 
@@ -17,7 +19,7 @@ auto StandartSamplerFunctinoal::isChangeAccepted( const SimulationState& State, 
 
     double rndm_Number = random.ProbabilityDistribution(random.generator);
 
-    return rndm_Number <= prob;
+    return rndm_Number < prob;
 }
 auto StandartSamplerFunctinoal::AttemptMove( SimulationState& State, double KompositionEnergy, RandomNumbers& random ) -> double
 {

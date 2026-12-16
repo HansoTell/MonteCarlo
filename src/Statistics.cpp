@@ -53,7 +53,7 @@ auto IntegratedAutoCorrelation( std::span<const T> Energys, ReturnVal Mean ) -> 
 }
 
 template<Arithmetic T, FloatingPoint ReturnVal>
-auto NeedleManWunschIntegratedAutokorrelation( std::span<const T> Energys, ReturnVal Mean ) -> ReturnVal 
+auto InitialPositivSequenceAutokorrelation( std::span<const T> Energys, ReturnVal Mean ) -> ReturnVal 
 {
     size_t k = 0;
     size_t half = Energys.size()/2;
@@ -80,7 +80,7 @@ auto getMean( std::span<const T> Values ) -> StatisticResult<ReturnVal>
     auto mean = Mean<T, ReturnVal>(Values);
     auto std = StandartDevience<T, ReturnVal>(Values, mean);
 
-    auto KorrelationFaktor = NeedleManWunschIntegratedAutokorrelation<T, ReturnVal>(Values, mean);
+    auto KorrelationFaktor = InitialPositivSequenceAutokorrelation<T, ReturnVal>(Values, mean);
     auto EffektiveSampels = static_cast<ReturnVal>(Values.size()) / (2*KorrelationFaktor);
 
     ReturnVal Effektive_Uncertainty = std / (std::sqrt(EffektiveSampels));

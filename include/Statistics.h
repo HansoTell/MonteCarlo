@@ -44,7 +44,7 @@ template<Arithmetic T, FloatingPoint ReturnVal = double>
 auto IntegratedAutoCorrelation( std::span<const T> Energys, ReturnVal Mean ) -> ReturnVal; 
 
 template<Arithmetic T, FloatingPoint ReturnVal = double>
-auto NeedleManWunschIntegratedAutokorrelation( std::span<const T> Energys, ReturnVal Mean ) -> ReturnVal; 
+auto InitialPositivSequenceAutokorrelation( std::span<const T> Energys, ReturnVal Mean ) -> ReturnVal; 
 
 template<Arithmetic T, FloatingPoint ReturnVal = double>
 auto getMean( std::span<const T> Values ) -> StatisticResult<ReturnVal>;

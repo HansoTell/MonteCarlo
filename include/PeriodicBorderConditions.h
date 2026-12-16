@@ -41,5 +41,8 @@ private:
     BoxVolume m_MovementSuggestionVolume;
     size_t m_AcceptedMoves{0};
     size_t m_OverallMoves{0};
+
+    //TODO: Was machen wir da?? Also ist ja interfaced... Können ja nicht einfach eine Methode adden. Entweder halt konstruktor und neu bauen oder k.A
+    bool m_isAdaptive{true};
 };
 }

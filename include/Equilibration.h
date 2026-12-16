@@ -32,10 +32,15 @@ public:
 private:
     void EvaluateChunk()
     {
-        const double AveragePotentialEnergy = Math::Mean<double>(std::span<const double>(m_SweepEnergys));
+        const auto AveragePotentialEnergy = Math::Mean<double>(std::span<const double>(m_SweepEnergys));
 
         if(m_LastAvrage.has_value())
-            m_KonvergenceCounter = (std::abs(AveragePotentialEnergy- *m_LastAvrage) < m_Errors.Absolute_Toleranz + (m_Errors.Relativ_Toleranz * std::max(std::abs(*m_LastAvrage), std::abs(AveragePotentialEnergy))) ) ? ++m_KonvergenceCounter : 0;
+        {
+            if(std::abs(AveragePotentialEnergy- *m_LastAvrage) < m_Errors.Absolute_Toleranz + (m_Errors.Relativ_Toleranz * std::max(std::abs(*m_LastAvrage), std::abs(AveragePotentialEnergy))) )
+                ++m_KonvergenceCounter;
+            else 
+                m_KonvergenceCounter = 0;
+        }
 
         m_LastAvrage = AveragePotentialEnergy;
 
