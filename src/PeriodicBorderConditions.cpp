@@ -1,6 +1,8 @@
 #include "PeriodicBorderConditions.h"
+#include "Constants.h"
 #include "SimulationState.h"
 #include "Volume.h"
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -18,15 +20,15 @@ PeriodicBorderConditions::PeriodicBorderConditions(const PeriodicBorderCondition
     : m_SystemVolume(other.m_SystemVolume), 
     m_Potential(other.m_Potential->clone()),
     m_MovementSuggestionVolume(other.m_MovementSuggestionVolume),
-    m_AcceptedMoves(other.m_AcceptedMoves),
+    m_WindowAcceptedMoves(other.m_WindowAcceptedMoves),
     m_OverallMoves(other.m_OverallMoves){}
 
 auto PeriodicBorderConditions::Sweep( SimulationState& State, double KompositionEnergy, RandomNumbers& random) -> double 
 {
     double SweepEnergy = MonteCarloSampler::Sweep(State, KompositionEnergy, random );
 
-    auto NewVolume = RecalculateSuggestionVolume();
-    m_MovementSuggestionVolume.setHalfExtent(NewVolume);
+    if( m_isAdaptive )
+        RecalculateSuggestionVolume();
 
     return SweepEnergy;
 }
@@ -47,7 +49,7 @@ auto PeriodicBorderConditions::AttemptMove( SimulationState& State, double Kompo
     
     if( isChangeAccepted(State, DeltaEnergy, random) )
     {
-        ++m_AcceptedMoves;
+        ++m_WindowAcceptedMoves;
         KompositionEnergy += (DeltaEnergy/static_cast<double>(State.NumEntitys));
     }
     else 
@@ -116,19 +118,22 @@ auto PeriodicBorderConditions::isChangeAccepted( const SimulationState& State, d
     return rndm_Number <= prob;
 }
 
-auto PeriodicBorderConditions::RecalculateSuggestionVolume() -> Vec3D 
+void PeriodicBorderConditions::RecalculateSuggestionVolume()  
 {
-    assert(m_AcceptedMoves != 0);
+    assert(m_WindowAcceptedMoves != 0);
     assert(m_OverallMoves != 0);
 
-    double AcceptancePropability = static_cast<double>(m_AcceptedMoves)/static_cast<double>(m_OverallMoves);
+    double AcceptancePropability = static_cast<double>(m_WindowAcceptedMoves)/static_cast<double>(m_OverallMoves);
+    double factor = std::exp(Gamma * (AcceptancePropability - TargetAcceptancePropability)); 
+    Vec3D MomExtent = m_MovementSuggestionVolume.getHalfExtent();
+    Vec3D VolumeExtent = m_SystemVolume.getHalfExtent();
+    for( size_t Axis = 0; Axis < Dim; ++Axis )
+        MomExtent[Axis] = std::clamp(MomExtent[Axis] * factor, MinStep, VolumeExtent[Axis]);
 
-    Vec3D NewHeight = m_MovementSuggestionVolume.getHalfExtent() * std::exp(Gamma * (AcceptancePropability - TargetAcceptancePropability)); 
+    m_MovementSuggestionVolume.setHalfExtent(MomExtent);
 
-    m_AcceptedMoves = 0;
+    m_WindowAcceptedMoves = 0;
     m_OverallMoves = 0;
-
-    return NewHeight;
 }
 
 auto PeriodicBorderConditions::TotalEnergy( const SimulationState& State ) const -> double 

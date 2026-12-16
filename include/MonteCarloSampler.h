@@ -24,6 +24,7 @@ public:
         return EnergyNew;
     }
     [[nodiscard]] virtual auto TotalEnergy( const SimulationState& State ) const -> double = 0; 
+    virtual void SetAdaptive(bool isAdaptive ){}
 };
 
 class StandartSamplerFunctinoal : public MonteCarloSampler
